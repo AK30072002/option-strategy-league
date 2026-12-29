@@ -1,0 +1,55 @@
+# One part of the month. A part lasts at most five and a half hours and starts the next one itself.
+# Prices only: the Upstox token is the read-only Analytics Token, and no code here can place an order.
+name: League
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: league             # one part at a time
+
+jobs:
+  part:
+    permissions:
+      contents: write       # the branch "results"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    outputs:
+      again: ${{ steps.go.outputs.again }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: results
+          path: out
+      - run: |
+          python3 -m venv .venv && .venv/bin/pip install -q .
+          git -C out config user.name "AJAIKRISHNA V A"
+          git -C out config user.email "ajaikrishna15718@gmail.com"
+      - id: go
+        run: .venv/bin/league --send --out out --last 2027-01-29
+        env:
+          PYTHONUNBUFFERED: "1"
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN || secrets.UPSTOX_ANALYTICS_TOKEN }}
+      - if: ${{ !cancelled() }}
+        run: cat out/README.md >> "$GITHUB_STEP_SUMMARY" || true
+
+  next:                     # may start the next part, nothing else
+    needs: part
+    if: ${{ !cancelled() && needs.part.outputs.again == 'yes' }}
+    permissions:
+      actions: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - env:
+          TOKEN: ${{ github.token }}
+          WENT: ${{ needs.part.result }}
+        run: |
+          [ "$WENT" = success ] || sleep 120
+          others=$(curl -sf -H "Authorization: Bearer $TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/run.yml/runs?per_page=20" | jq --argjson me "$GITHUB_RUN_ID" '[.workflow_runs[] | select(.id != $me and .status != "completed")] | length')
+          [ "${others:-0}" = 0 ] || { echo "The next part is already waiting."; exit 0; }
+          curl -sSf --retry 5 --retry-all-errors -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/run.yml/dispatches" -d '{"ref":"main"}'

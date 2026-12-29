@@ -1,0 +1,139 @@
+"""The report in plain words: who earned what, in which situation, and what the model learned."""
+from __future__ import annotations
+
+from collections import Counter
+
+import numpy as np
+
+from .accounts import CAPITAL, MODEL, Trade
+from .clock import ist
+from .engine import Engine
+from .model import BAR, KEYS, LEARNED
+from .strategies import RULES
+
+
+def rs(x: float, sign: bool = True) -> str:
+    x = round(x)
+    return ("+" if x > 0 and sign else "−" if x < 0 else "") + f"₹{abs(x):,}"
+
+
+def table(head: list[str], rows: list[list], left: tuple[int, ...] = (0,)) -> str:
+    out = ["| " + " | ".join(head) + " |", "|" + "|".join("---" if i in left else "---:" for i in range(len(head))) + "|"]
+    return "\n".join(out + ["| " + " | ".join(str(c).replace("|", "/") for c in r) + " |" for r in rows])
+
+
+def title(k: str) -> str:
+    return RULES[k].name if k in RULES else "The model"
+
+
+def _sums(e: Engine) -> list[dict]:
+    out = []
+    today = Counter()
+    for t in e.trades:
+        today[t.who] += t.net
+    for k, r in RULES.items():
+        a, b = e.accounts.get((k, "india")), e.accounts.get((k, "world"))
+        n = e.total.get(k, [0, 0.0, 0])
+        out.append(dict(key=k, india=a, world=b, total=sum(x.done for x in (a, b) if x), trades=sum(x.trades for x in (a, b) if x), won=sum(x.won for x in (a, b) if x), costs=sum(x.costs for x in (a, b) if x),
+                        today=today[k], signals=n[0], mean=n[1] / n[0] if n[0] else None, control=r.control))
+    return sorted(out, key=lambda x: (-round(x["total"], 2), x["key"]))
+
+
+def _trades(ts: list[Trade], who: bool = True) -> str:
+    rows = [[f"{ist(t.ts_in):%d %b %H:%M}", f"{ist(t.ts_out):%H:%M}", *([title(t.who)] if who else []), title(t.rule) if t.who == MODEL else None, t.contract, t.lots, f"{t.pay:g} → {t.got:.2f}", t.reason, rs(t.net), t.why] for t in ts]
+    rows = [[c for c in r if c is not None] for r in rows]
+    head = ["In", "Out", "Strategy", "Contract", "Lots", "Option price", "Closed by", "Result", "Why"]
+    return table(head, rows, (0, 1, 2, 3, 6, 8))
+
+
+def situations(e: Engine, least: int = 15) -> tuple[list, list]:
+    """The best and the worst pairs of strategy and situation, with enough signals to look at."""
+    rows = [(k, s, n, total / n, won / n) for k, x in e.table.items() if k in KEYS for s, (n, total, won) in x.items() if n >= least]
+    rows.sort(key=lambda r: (-round(r[3], 4), r[0], r[1]))
+    return [r for r in rows if r[3] > 0][:12], [r for r in rows[::-1] if r[3] < 0][:8]
+
+
+def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: bool = True) -> str:
+    m, x, held = e.accounts[MODEL, "all"], _sums(e), sum(len(a.open) for a in e.accounts.values())
+    coin = next((r for r in x if r["control"]), None)
+    real = [r for r in x if not r["control"]]
+    out = ["# Option strategy league: one month on live prices with paper money", "",
+           f"Written {ist(now):%d %b %Y %H:%M}, India time. Began {ist(e.began):%d %b %H:%M}, runs until {last_day}. **Paper money only. Options are only bought, never sold short.**", "",
+           f"- **The model's account: {rs(m.value, False)}** of {rs(CAPITAL, False)} ({rs(m.value - CAPITAL)}), {m.trades} closed trades, {m.won} won, {len(m.open)} open.",
+           f"- {sum(r['total'] > 0 for r in real)} of {len(real)} strategies are ahead. Together they closed {sum(r['trades'] for r in real)} trades, {held} positions are open now.",
+           f"- Yardstick: the coin flip made {rs(coin['total'])} in {coin['trades']} trades. A strategy that is not clearly better than this has shown nothing." if coin else "",
+           f"- The model has learned from {e.model.seen:,} finished signals on {e.model.days} days. " + (f"It follows a signal if it expects at least {BAR:.0%} of the risk after costs." if e.model.ready else f"Until it has {LEARNED} it follows only what several strategies say at the same time, with half the risk."),
+           "- Data: " + "; ".join(f"{k}: {v}" for k, v in state.items()) + ".", ""]
+    if not running:
+        out.insert(3, "**The month is over.**\n")
+    out += ["## The strategies", "", "Each has ₹50,000 for Indian stocks and indices and ₹50,000 for commodities and crypto. All results after costs, closed trades.", "",
+            table(["", "Strategy", "Stocks, indices", "Commodities, crypto", "Together", "Today", "Trades", "Won", "Costs", "All signals", "Average signal", "Model's weight"],
+                  [[i, title(r["key"]), rs(r["india"].done) if r["india"] else "–", rs(r["world"].done) if r["world"] else "–", f"**{rs(r['total'])}**", rs(r["today"]), r["trades"], f"{r['won'] / r['trades']:.0%}" if r["trades"] else "–",
+                    rs(r["costs"], False), r["signals"], f"{r['mean']:+.2f}" if r["mean"] is not None else "–", f"{e.model.weight[r['key']]:.2f}" if r["key"] in e.model.weight else "–"] for i, r in enumerate(x, 1)], (1,)), "",
+            "*All signals*: every signal of the finished days is followed to its end, also when the account had no room for it. *Average signal*: in units of the money at risk, after costs. *Weight*: rises after a day with profit, falls after a day with loss; 1 is the middle.", ""]
+    good, bad = situations(e)
+    out += ["## Which strategy wins in which situation", ""]
+    if good or bad:
+        say = lambda rows: table(["Strategy", "Market and situation", "Signals", "Won", "Average"], [[title(k), s, n, f"{w:.0%}", f"{r:+.2f}"] for k, s, n, r, w in rows], (0, 1))  # noqa: E731
+        out += [say(good), "", "And where they lose most:", "", say(bad), "", "With so many pairs, some look good by luck alone. A pair with fewer than 50 signals proves nothing.", ""]
+    else:
+        out += ["Not enough finished signals yet. This table fills after each day.", ""]
+    up, down = e.model.lessons()
+    if e.model.days and (up or down):
+        out += ["What the model has learned about a signal, whatever the strategy: better with " + ", ".join(f"{k} ({v:+.2f})" for k, v in up[:5]) + "; worse with " + ", ".join(f"{k} ({v:+.2f})" for k, v in down[:5]) + ".", ""]
+    if e.history:
+        out += ["## Day by day", "", table(["Day", "Signals", "Trades", "All strategies", "Best", "Worst", "Model", "Model's account"], [_day(h) for h in reversed(e.history)], (0, 4, 5)), "", "One page for each day: folder [days](days).", ""]
+    mine, rest = [t for t in e.trades if t.who == MODEL], [t for t in e.trades if t.who != MODEL]
+    out += [f"## Today, {e.day:%d %B}", ""]
+    if mine:
+        out += ["**The model's trades**", "", _trades(mine[::-1]), ""]
+    if m.open:
+        out += ["Open: " + "; ".join(f"{p.contract.symbol} ({title(p.rule)}, since {ist(p.ts):%H:%M}, {rs((p.last - p.pay) * p.contract.worth * p.lots)})" for p in m.open) + ".", ""]
+    if rest:
+        out += [f"**The strategies' trades** ({len(rest)} closed today, the latest 40)", "", _trades(rest[::-1][:40]), ""]
+    if not mine and not rest:
+        out += ["No closed trades yet.", ""]
+    if e.said:
+        out += ["Why signals were not bought today: " + ", ".join(f"{k} ({n})" for k, n in e.said.most_common(6)) + ".", ""]
+    if e.errors:
+        out += [f"Faults: {sum(e.errors.values())}, the last one: {e.last_error}", ""]
+    return "\n".join([*(l for l in out if l is not None), "---", "The rules of every strategy and where the ideas come from: [docs](../../tree/main/docs). One month cannot prove a strategy: with more than thirty of them, the best one is partly the luckiest one. This is not financial advice.", ""])
+
+
+def _day(h: dict) -> list:
+    money = {k: v for k, v in h["money"].items() if k in KEYS}
+    a, b = (max(money, key=lambda k: (money[k], k)), min(money, key=lambda k: (money[k], k))) if money else (None, None)
+    return [h["day"], h["signals"], h["trades"], rs(sum(money.values())), f"{title(a)} {rs(money[a])}" if a else "–", f"{title(b)} {rs(money[b])}" if b else "–", f"{rs(h['model'])} ({h['model_trades']})", rs(h["value"], False)]
+
+
+def day_page(e: Engine, line: dict) -> str:
+    """Written once at the end of a day, before the next one begins."""
+    out = [f"# {line['day']}", "", f"{line['signals']} signals finished, {line['trades']} trades of the strategies closed, the model closed {line['model_trades']} ({rs(line['model'])}). The model's account: {rs(line['value'], False)}.", "",
+           "## Result of each strategy, and the model's weight before and after", ""]
+    count = Counter(t.who for t in e.trades)
+    f: dict[str, list[float]] = {}
+    for x in e.finished:
+        f.setdefault(x.rule, []).append(x.r)
+    keys = sorted(RULES, key=lambda k: (-line["money"].get(k, 0.0), k))
+    out += [table(["Strategy", "Result", "Trades", "Signals", "Average signal", "Weight before", "Weight after"],
+                  [[title(k), rs(line["money"].get(k, 0.0)), count[k], len(f.get(k, [])), f"{np.mean(f[k]):+.2f}" if k in f else "–", line["before"].get(k, "–"), line["weight"].get(k, "–")] for k in keys]), ""]
+    say: dict[tuple[str, str], list[float]] = {}
+    for x in e.finished:
+        if not RULES[x.rule].control:
+            say.setdefault((x.group, x.say), []).append(x.r)
+    rows = sorted(((g, s, len(r), float(np.mean(r))) for (g, s), r in say.items() if len(r) >= 8), key=lambda r: (-round(r[3], 4), r[0], r[1]))
+    if rows:
+        out += ["## The day's situations, all strategies together", "", table(["Market", "Situation", "Signals", "Average"], [[g, s, n, f"{r:+.2f}"] for g, s, n, r in rows], (0, 1)), ""]
+    for head, ts in (("The model's trades", [t for t in e.trades if t.who == MODEL]), ("All trades of the strategies", [t for t in e.trades if t.who != MODEL])):
+        if ts:
+            out += [f"## {head}", "", _trades(ts), ""]
+    return "\n".join(out)
+
+
+HEAD = "id,who,strategy,market,group,side,contract,lots,time_in,time_out,market_in,market_out,option_in,option_out,costs,result,planned_loss,closed_by,expected_by_model,why\n"
+
+
+def rows(ts: list[Trade]) -> str:
+    q = lambda s: '"' + str(s).replace('"', "'") + '"'  # noqa: E731
+    return "".join(f"{t.id},{t.who},{t.rule},{t.market},{t.group},{'call' if t.side > 0 else 'put'},{q(t.contract)},{t.lots},{ist(t.ts_in):%Y-%m-%d %H:%M:%S},{ist(t.ts_out):%Y-%m-%d %H:%M:%S},{t.spot_in:.2f},{t.spot_out:.2f},"
+                   f"{t.pay:.2f},{t.got:.2f},{t.costs:.2f},{t.net:.2f},{t.risk:.2f},{t.reason},{'' if t.guess is None else round(t.guess, 3)},{q(t.why)}\n" for t in ts)

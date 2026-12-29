@@ -1,0 +1,26 @@
+# The safety net: looks from time to time whether the league is running, and starts it again only if it is not.
+# GitHub's timer can be hours late. That does no harm here: a late look finds all in order and ends quietly.
+name: Timer
+
+on:
+  schedule:
+    - cron: "41 */2 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          active() { gh api "repos/$GITHUB_REPOSITORY/actions/workflows/run.yml/runs?per_page=30" --jq '[.workflow_runs[] | select(.status != "completed")] | length' || echo unknown; }
+          [ "$(date -u +%Y%m%d%H)" -lt 2027012918 ] || { echo "The month is over."; exit 0; }
+          [ "$(active)" = 0 ] || { echo "The league is running."; exit 0; }
+          sleep 90
+          [ "$(active)" = 0 ] || { echo "The league is running."; exit 0; }
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/run.yml/dispatches" -f ref=main && echo "It was not running. Started." || echo "It could not be started now."

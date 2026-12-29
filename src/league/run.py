@@ -1,0 +1,267 @@
+"""Runs the month in parts, because a computer of GitHub stops after six hours. What must be remembered travels through the branch `results`."""
+from __future__ import annotations
+
+import argparse
+import gzip
+import json
+import logging
+import os
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from datetime import time as clock
+from pathlib import Path
+
+from . import report
+from .clock import CLOSES, IST, OPENS, at, is_open, is_open_day, ist
+from .data import Crypto, India, Refused, nearest, token
+from .engine import Engine
+from .news import News
+
+log = logging.getLogger("league")
+OUT = Path("out")                      # the working copy of the branch `results`
+PARTS = (clock(2, 55), clock(8, 25), clock(12, 20), clock(17, 40), clock(22, 0))      # a part ends at these times
+SAVE = 900.0
+
+
+def git(*a: str, cwd: Path | None = None) -> str:
+    return subprocess.run(["git", *a], check=True, capture_output=True, text=True, cwd=cwd).stdout.strip()
+
+
+def part_end(now: float) -> float:
+    d = ist(now).date()
+    ends = [at(d + timedelta(days=i), t) for i in (0, 1) for t in PARTS]
+    return next(x for x in ends if x > now + 1200)
+
+
+def load(e: Engine, out: Path) -> bool:
+    f = out / "state.json.gz"
+    if not f.exists():
+        return False
+    e.unpack(json.loads(gzip.decompress(f.read_bytes())))
+    return True
+
+
+def save(e: Engine, out: Path, now: float, state: dict[str, str], last: str, running: bool = True) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "README.md").write_text(report.front(e, now, state, last, running), encoding="utf-8")
+    raw = gzip.compress(json.dumps(e.pack(), separators=(",", ":"), default=lambda o: o.item()).encode(), 6, mtime=0)
+    tmp = out / "state.tmp"
+    tmp.write_bytes(raw)
+    tmp.replace(out / "state.json.gz")
+
+
+def push(out: Path, now: float, tries: int = 4) -> bool:
+    """One commit that replaces the one before, so the branch stays small."""
+    try:
+        git("add", "-A", cwd=out)
+        c = git("commit-tree", git("write-tree", cwd=out), "-m", f"Results {ist(now):%d %b %H:%M}", cwd=out)
+    except subprocess.CalledProcessError as x:
+        log.warning("the results could not be packed: %s", (x.stderr or "")[-200:])
+        return False
+    for n in range(tries):
+        try:
+            git("push", "-q", "-f", "origin", f"{c}:refs/heads/results", cwd=out)
+            return True
+        except subprocess.CalledProcessError as x:
+            log.warning("the results could not be sent: %s", (x.stderr or "")[-200:])
+            time.sleep(4 * 2 ** n)
+    return False
+
+
+def close_day(e: Engine, out: Path, now: float) -> None:
+    """At midnight in India: the page of the day, the list of trades, and the lesson for the model."""
+    line = e.end_day()
+    (out / "days").mkdir(parents=True, exist_ok=True)
+    (out / "days" / f"{line['day']}.md").write_text(report.day_page(e, line), encoding="utf-8")
+    f = out / "trades.csv"
+    f.write_text((f.read_text(encoding="utf-8") if f.exists() else report.HEAD) + report.rows(e.trades), encoding="utf-8")
+    log.info("day %s: %s signals, model %s", line["day"], line["signals"], line["model"])
+    e.new_day(now)
+
+
+class Runner:
+    def __init__(self, out: Path, until: float, last: float, send: bool):
+        self.out, self.until, self.last, self.send = out, until, last, send
+        self.e = Engine(time.time)
+        self.sources: list = []
+        self.state: dict[str, str] = {}
+        self.news: News | None = None
+        self.heard: list[tuple[str, int, str]] = []
+        self.lock = threading.Lock()
+        self.chains: dict[str, list[tuple[float, float, float]]] = {}
+        self.next: dict[str, float] = {}
+        self.lost: dict[str, float] = {}
+
+    # -- the start ----------------------------------------------------------------------------------
+    def prepare(self, only: str = "") -> None:
+        now = time.time()
+        print("Carrying on" if load(self.e, self.out) else "Beginning", flush=True)
+        jobs = []
+        c = Crypto()
+        c.load(now)
+        self.sources.append(c)
+        jobs += [(c, k, x) for k, x in c.markets.items()]
+        if not token():
+            self.state["India"] = "waits for the secret UPSTOX_ACCESS_TOKEN"
+        else:
+            i = India(token())
+            try:
+                i.load(now)
+                i.quotes(next(iter(i.markets.values()))["options"][:1])
+                want = [k for k, x in i.markets.items() if self._soon(x["group"], now)]
+                self.sources.append(i)
+                jobs += [(i, k, i.markets[k]) for k in want]
+                self.state["India"] = f"{len(i.markets)} markets with options" + ("" if want else ", closed now")
+            except (Refused, ConnectionError, KeyError, ValueError) as x:
+                self.state["India"] = f"not reached: {x}"
+                log.warning("India: %s", x)
+
+        def one(j):
+            s, k, x = j
+            try:
+                return j, s.history(k, time.time())
+            except Exception as err:  # noqa: BLE001
+                return j, err
+        bad = []
+        with ThreadPoolExecutor(8) as pool:
+            for (s, k, x), h in pool.map(one, jobs):
+                if isinstance(h, Exception) or not h:
+                    bad.append(f"{k} ({type(h).__name__ if isinstance(h, Exception) else 'empty'})")
+                else:
+                    self.e.add(s, k, x["group"], x["name"], h)
+        if bad:
+            log.warning("no history: %s", ", ".join(bad[:20]))
+            self.state["Without history"] = f"{len(bad)} markets"
+        self.news = News({k: x["name"] for s in self.sources if isinstance(s, India) for k, x in s.markets.items() if x["group"] == "stock"})
+        print(f"{len(self.e.markets)} markets ready after {time.time() - now:.0f} seconds; {self.state}", flush=True)
+
+    def _soon(self, group: str, now: float) -> bool:
+        """Is this group open at some time of this part?"""
+        d = ist(now).date()
+        return any(is_open_day(group, x) and at(x, OPENS[group]) < self.until and at(x, CLOSES[group]) > now for x in (d, d + timedelta(days=1)))
+
+    # -- beside the prices ------------------------------------------------------------------------------
+    def _beside(self) -> None:
+        """News and option chains are read in a second thread, so that a slow page never holds up the prices."""
+        while time.time() < self.until:
+            now = time.time()
+            try:
+                got = self.news.read(now) if self.news else []
+                with self.lock:
+                    self.heard += got
+                for s in self.sources:
+                    for k, x in s.markets.items():
+                        m = self.e.markets.get(k)
+                        if x["group"] in ("index", "crypto") and m is not None and m.price and is_open(x["group"], now):
+                            near = nearest(s.chain(k, m.price, now), m.price)
+                            if near:
+                                with self.lock:
+                                    self.chains.setdefault(k, []).append((now, *near))
+                                    self.chains[k] = self.chains[k][-30:]
+            except Exception as x:  # noqa: BLE001
+                log.warning("news or option chains: %s: %s", type(x).__name__, str(x)[:100])
+            time.sleep(max(20.0, 75 - (time.time() - now)))
+
+    def _take(self, now: float) -> None:
+        with self.lock:
+            heard, self.heard = self.heard, []
+            chains = {k: list(v) for k, v in self.chains.items()}
+        for k, tone, title in heard:
+            if k in self.e.markets:
+                m = self.e.markets[k]
+                m.news = [*m.news[-20:], (now, tone, title)]
+        for k, v in chains.items():
+            old = next((x for x in v if x[0] >= now - 1000), v[-1])
+            _, call, put, a, b = v[-1]
+            m = self.e.markets[k]
+            m.walls = (call, put, a - old[3] if old[1] == call else 0.0, b - old[4] if old[2] == put else 0.0) if now - v[-1][0] < 900 else None
+
+    # -- the prices ----------------------------------------------------------------------------------------
+    def look(self, now: float) -> None:
+        got: dict[str, dict] = {}
+        for s in self.sources:
+            name = type(s).__name__
+            if now < self.next.get(name, 0):
+                continue
+            keys = [k for k in s.markets if k in self.e.markets and is_open(s.markets[k]["group"], now)]
+            if not keys:
+                if name == "India":
+                    self.state["India"] = f"{len(s.markets)} markets with options, closed now"
+                self.next[name] = now + 5
+                continue
+            try:
+                got |= s.poll(now, keys)
+                self.next[name], self.lost[name] = now + s.every, 0
+                self.state["India" if name == "India" else "Crypto"] = s.state
+            except (Refused, ConnectionError, KeyError, ValueError, TypeError, IndexError) as x:
+                self.lost[name] = self.lost.get(name, 0) + 1
+                self.next[name] = now + min(60.0, 5 * self.lost[name])
+                self.state["India" if name == "India" else "Crypto"] = f"no answer ({x})"
+                if self.lost[name] in (1, 5, 50):
+                    log.warning("%s: %s: %s", name, type(x).__name__, x)
+        if got or self.e.following or any(a.open for a in self.e.accounts.values()):
+            self._take(now)
+            self.e.step(time.time(), got)
+
+    def run(self) -> None:
+        threading.Thread(target=self._beside, daemon=True).start()
+        saved, slow = time.time() - SAVE + 90, 0.0
+        while (now := time.time()) < self.until:
+            if ist(now).date() != self.e.day:
+                close_day(self.e, self.out, now)
+                saved = 0.0
+            try:
+                self.look(now)
+            except Exception as x:  # noqa: BLE001 one bad moment must not end the part
+                self.e._wrong("step", x)
+                if self.e.errors["step"] > 200:
+                    raise
+            slow = max(slow, time.time() - now)
+            if now - saved >= SAVE:
+                saved = now
+                self.keep(now)
+                log.info("%s; slowest step %.1f s; %s signals open, %s trades today", self.state, slow, len(self.e.following), len(self.e.trades))
+                slow = 0.0
+            time.sleep(max(0.05, 1.0 - (time.time() - now)))
+        self.keep(time.time())
+
+    def keep(self, now: float) -> None:
+        save(self.e, self.out, now, self.state, f"{ist(self.last):%d %b %Y}", now < self.last)
+        if self.send:
+            push(self.out, now)
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(prog="league", description="Fixed-rule option strategies on one live data flow, with paper money")
+    p.add_argument("--last", default="2027-01-29", help="last day, in India")
+    p.add_argument("--minutes", type=float, default=0, help="only so many minutes, for a rehearsal")
+    p.add_argument("--out", default=str(OUT))
+    p.add_argument("--send", action="store_true", help="send the results to the branch `results`")
+    a = p.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S", stream=sys.stdout)
+    last, now = datetime.fromisoformat(a.last).replace(hour=23, minute=59, tzinfo=IST).timestamp(), time.time()
+    again = lambda x: Path(os.environ["GITHUB_OUTPUT"]).open("a").write(f"again={x}\n") if os.environ.get("GITHUB_OUTPUT") else None  # noqa: E731
+    if now >= last:
+        print("The month is over.")
+        return
+    if not a.minutes:
+        again("yes")
+    until = min(last, now + a.minutes * 60 if a.minutes else part_end(now))
+    r = Runner(Path(a.out), until, last, a.send)
+    r.prepare()
+    r.run()
+    if a.minutes:
+        bad = {k: n for k, n in r.e.errors.items()}
+        print(f"State: {r.state}; faults: {bad or 'none'} {r.e.last_error}; signals {r.e.next - 1}; prices: " + ", ".join(f"{k} {m.price:g} rvol {m.rvol:.1f} flow {m.flow(10):+.2f} book {m.book:+.2f} oi {m.oi:g} walls {m.walls}" for k, m in list(r.e.markets.items())[:8]))
+        if bad:
+            sys.exit(1)
+    elif time.time() >= last - 60:
+        again("no")
+
+
+if __name__ == "__main__":
+    main()

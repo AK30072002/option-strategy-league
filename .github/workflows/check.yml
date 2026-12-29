@@ -1,0 +1,23 @@
+# The tests, then two minutes on live prices. Nothing is kept.
+name: Check
+
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "tests/**", "pyproject.toml", ".github/workflows/check.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m venv .venv && .venv/bin/pip install -q ".[dev]" && .venv/bin/pytest -q
+      - run: .venv/bin/league --minutes 2 --out /tmp/x && cat /tmp/x/README.md | head -60
+        env:
+          PYTHONUNBUFFERED: "1"
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN || secrets.UPSTOX_ANALYTICS_TOKEN }}

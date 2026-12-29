@@ -1,0 +1,397 @@
+import gzip
+import json
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+
+import numpy as np
+import pytest
+from sim import Sim
+
+from league import data, report
+from league.accounts import CAPITAL, MODEL, Account, opened, selling
+from league.clock import IST, at, close_all, is_open, may_enter, new_york, session
+from league.engine import Engine
+from league.market import Bar, Frame, Market, volume_by_price
+from league.model import FACTS, KEYS, Model
+from league.news import News, tone
+from league.options import Choice, Contract, Quote, charge, choose, walk
+from league.run import close_day, load, part_end, save
+from league.strategies import RULES
+
+DAY = date(2026, 12, 30)
+
+
+def ts(d, h, m=0):
+    return datetime(d.year, d.month, d.day, h, m, tzinfo=IST).timestamp()
+
+
+def days(n, last=DAY):
+    out, d = [], last
+    while len(out) < n:
+        if d.weekday() < 5 and d != date(2026, 12, 25):
+            out.append(d)
+        d -= timedelta(days=1)
+    return out[::-1]
+
+
+def walk_prices(seed, group, start, size, n=9):
+    """A made market with trends and quiet times. The same seed gives the same prices."""
+    r, out, p = np.random.default_rng(seed), [], start
+    if group == "crypto":
+        t0, times = ts(DAY, 5, 30) - n * 86400, None
+        times = [t0 + 60 * i for i in range(int((ts(DAY, 23, 0) - t0) // 60))]
+    else:
+        a, b = ((9, 0), (23, 30)) if group == "mcx" else ((9, 15), (15, 30))
+        times = [t for d in days(n) for t in range(int(ts(d, *a)), int(ts(d, *b)), 60)]
+    push, oi = 0.0, 1e6
+    for i, t in enumerate(times):
+        if i % 45 == 0:
+            push = float(r.normal(0, 0.35))
+        x = p * (1 + r.normal(push, 1.0, 4).cumsum() * size / 2)
+        o, c, v = p, float(x[-1]), float(r.gamma(3, 100) * (1 + 2 * abs(push)))
+        oi *= 1 + float(r.normal(0, 0.0004))
+        out.append(Bar(float(t), o, max(o, *x), min(o, *x), c, v, v * float(np.clip(0.5 + (c - o) / (8 * size * p), 0, 1)), oi))
+        p = c
+    return out
+
+
+GROUPS = {"NIFTY": "index", "RELIANCE": "stock", "TCS": "stock", "CRUDEOIL": "mcx", "BTC": "crypto", "ETH": "crypto"}
+START = {"NIFTY": (25000, 2.2e-4), "RELIANCE": (1230, 4e-4), "TCS": (3100, 4e-4), "CRUDEOIL": (7500, 4e-4), "BTC": (49000, 3.5e-4), "ETH": (1540, 5e-4)}
+
+
+def world(seed=1):
+    bars = {k: walk_prices(seed + i, g, *START[k]) for i, (k, g) in enumerate(GROUPS.items())}
+    sim = Sim(GROUPS, bars, dict(NIFTY=50, RELIANCE=10, TCS=25, CRUDEOIL=50, BTC=200, ETH=10), dict(NIFTY=65, RELIANCE=500, TCS=175, CRUDEOIL=10, BTC=0.001, ETH=0.01))
+    return sim, bars
+
+
+def play(sim, bars, e, a, b):
+    by = defaultdict(dict)
+    for k, x in bars.items():
+        for m in x:
+            if a <= m.t < b:
+                by[m.t][k] = m
+    for t in sorted(by):
+        for now, got in sim.looks(by[t], t):
+            e.step(now, {k: v for k, v in got.items() if is_open(GROUPS[k], now)})
+
+
+def begin(sim, bars, a):
+    sim.now = a
+    e = Engine(lambda: sim.now)
+    for k, x in bars.items():
+        e.add(sim, k, GROUPS[k], k, [m for m in x if m.t < a])
+    return e
+
+
+@pytest.fixture(scope="module")
+def played():
+    sim, bars = world()
+    e = begin(sim, bars, ts(DAY, 5, 30))
+    play(sim, bars, e, ts(DAY, 5, 30), ts(DAY, 23, 0))
+    return sim, bars, e
+
+
+# -- time and candles ---------------------------------------------------------------------------------------------------
+def test_market_hours():
+    assert is_open("stock", ts(DAY, 9, 15)) and not is_open("stock", ts(DAY, 15, 30)) and not is_open("index", ts(date(2027, 1, 26), 11))
+    assert is_open("mcx", ts(DAY, 22)) and is_open("crypto", ts(date(2027, 1, 3), 3)) and not is_open("mcx", ts(date(2027, 1, 3), 11))
+    assert not may_enter("stock", ts(DAY, 9, 16)) and may_enter("stock", ts(DAY, 9, 20)) and not may_enter("stock", ts(DAY, 14, 55))
+    assert session("crypto", ts(DAY, 3))[0] == DAY - timedelta(days=1) and session("crypto", ts(DAY, 6))[1] == ts(DAY, 5, 30)
+    assert close_all("mcx", ts(DAY, 12)) == ts(DAY, 23, 20) and close_all("crypto", ts(DAY, 12)) is None
+    assert (new_york(ts(DAY, 21)).hour, new_york(ts(DAY, 21)).minute) == (10, 30) and new_york(datetime(2027, 7, 1, 20, 0, tzinfo=IST).timestamp()).hour == 10
+
+
+def test_a_part_ends_before_github_stops_it():
+    t = ts(DAY, 0)
+    for i in range(0, 86400, 300):
+        assert 1200 < part_end(t + i) - (t + i) <= 5.6 * 3600 + 1200
+
+
+def test_live_values_equal_finished_ones():
+    """Whatever the forming candle did in between, the finished values do not depend on how often we looked."""
+    bars = walk_prices(5, "stock", 500, 5e-4, 4)
+    a, b = Market("A", "stock"), Market("A", "stock")
+    for x in bars:
+        a.minute(x)
+        for part in (Bar(x.t, x.o, x.o, x.o, x.o, 0), Bar(x.t, x.o, x.h, x.o, x.h, x.v / 2), x):
+            b.minute(part)
+    for f in ("f1", "f5", "f15", "f60"):
+        p, q = getattr(a, f), getattr(b, f)
+        assert p.last == q.last and p.now == q.now and list(p.bars)[-1] == list(q.bars)[-1]
+    assert a.vwap == pytest.approx(b.vwap) and a.day.v == pytest.approx(b.day.v) and a.prev.value == b.prev.value
+
+
+def test_frames_follow_the_market_open():
+    m = Market("A", "stock")
+    for x in walk_prices(3, "stock", 500, 5e-4, 2):
+        m.minute(x)
+    assert all((b.t - ts(datetime.fromtimestamp(b.t, IST).date(), 9, 15)) % 900 == 0 for b in m.f15.bars) and len(m.f15.bars) == 49
+    b = m.f15.bars[-1]
+    ms = [x for x in m.day.minutes if b.t <= x.t < b.t + 900]
+    assert (b.o, b.h, b.l, b.c) == (ms[0].o, max(x.h for x in ms), min(x.l for x in ms), ms[-1].c) and b.v == pytest.approx(sum(x.v for x in ms))
+    m.ts = m.day.open_at + 3600 * 6
+    assert m.first(15) == (max(x.h for x in m.day.minutes[:15]), min(x.l for x in m.day.minutes[:15]))
+
+
+def test_averages():
+    f, xs = Frame(1), [100.0, 101, 103, 102, 105, 104, 108]
+    for i, x in enumerate([*xs, 0]):
+        f.add(Bar(60 * i, x, x, x, x), 60 * i)
+    e = xs[0]
+    for x in xs[1:]:
+        e += (x - e) * 2 / 10
+    assert f.last.e9 == pytest.approx(e) and f.last.rsi2 > 50
+
+
+def test_volume_by_price():
+    bars = [Bar(i, 100, 100.1, 99.9, 100, 10) for i in range(100)] + [Bar(100 + i, 100 + i / 10, 100.1 + i / 10, 100 + i / 10, 100.1 + i / 10, 1) for i in range(30)] + [Bar(200 + i, 103, 103.1, 102.9, 103, 6) for i in range(60)]
+    zones, value = volume_by_price([*bars, Bar(900, 104, 104, 104, 104, 1)])
+    assert len(zones) == 2 and [z[2] for z in zones] == [True, False] and zones[0][0] < 100 < zones[0][1] and zones[1][0] < 103 < zones[1][1]
+    assert value[0] < 100 < value[2] and zones[0][0] <= value[1] <= zones[0][1]
+
+
+# -- options and accounts -------------------------------------------------------------------------------------------------
+def test_charges():
+    c = Contract("x", "NIFTY", True, 25000, 0, "nse", 65, 65)
+    assert charge(c, 100, 1, 25000, True) == pytest.approx((20 + 0.0003613 * 6500) * 1.18 + 0.00003 * 6500)
+    assert charge(c, 100, 1, 25000, False) == pytest.approx((20 + 0.0003613 * 6500) * 1.18 + 0.0015 * 6500)
+    d = Contract("C-BTC", "C-BTC", True, 50000, 0, "delta", 0.085, 1, 0.001)
+    assert charge(d, 500, 10, 50000, True) == pytest.approx(0.0001 * 50000 * 0.001 * 10 * 1.18 * 85)
+    assert charge(d, 1, 10, 50000, True) == pytest.approx(0.035 * 0.001 * 10 * 1.18 * 85)
+
+
+def test_the_order_book_is_walked():
+    rows = [(10.0, 5.0), (10.5, 5.0)]
+    assert walk(rows, 5) == 10 and walk(rows, 10) == 10.25 and walk(rows, 11) is None
+
+
+def test_choice_keeps_the_loss_inside_the_limit():
+    now, spot = ts(DAY, 11), 25000.0
+    sim, _ = world()
+    sim.now, sim.price = now, {"NIFTY": spot}
+    cs = sim.contracts("NIFTY", 1, spot, 120, now)
+    q = sim.quotes(cs)
+    got = choose("index", [(c, q[c.key]) for c in cs], spot, 1, 40, 80, 120, now, 50_000, 2_500)
+    assert isinstance(got, Choice) and got.contract.call and got.lots >= 1 and got.loss <= 2_500 and got.gain > got.loss * 0.6 and got.pay * got.contract.worth * got.lots <= 50_000
+    assert choose("index", [(c, q[c.key]) for c in cs], spot, 1, 40, 80, 120, now, 1_000, 2_500) == "one lot is too large for the account"
+    wide = {k: Quote(x.ts, [(x.bid * 0.9, 100)], [(x.ask * 1.1, 100)]) for k, x in q.items()}
+    assert "gap" in choose("index", [(c, wide[c.key]) for c in cs], spot, 1, 40, 80, 120, now, 50_000, 2_500)
+    assert choose("index", [], spot, 1, 40, 80, 120, now, 50_000, 2_500) == "no option with a buyer and a seller"
+
+
+def test_money_is_never_lost_or_made_from_nothing(played):
+    _, _, e = played
+    assert e.trades and not e.errors
+    for a in e.accounts.values():
+        ts_ = [t for t in e.trades if (t.who, t.pool) == (a.who, a.pool)]
+        assert a.done == pytest.approx(sum(t.net for t in ts_)) and a.trades == len(ts_)
+        assert a.cash == pytest.approx(CAPITAL + a.done - sum(p.paid + p.fee for p in a.open)) and a.cash >= 0
+        assert len(a.open) <= 3 and len({p.market for p in a.open}) == len(a.open)
+    for t in e.trades:
+        assert t.risk <= 2_500 and t.net <= 0 or t.got > t.pay
+        assert t.net >= -(t.pay * 1e9)
+    assert not any(t.group in ("index", "stock") and t.ts_out > ts(DAY, 15, 25) for t in e.trades)              # nothing overnight
+    assert not any(p.group in ("index", "stock") for a in e.accounts.values() for p in a.open)
+    assert all((t.pool == "india") == (t.group in ("index", "stock")) for t in e.trades if t.who != MODEL)
+
+
+def test_no_buyer():
+    c = Contract("k", "k", True, 100, 1e12, "nse", 10, 10)
+    p = opened(1, "x", "india", "x", "M", "stock", 1, Choice(c, 2, 5.0, 100, 200, 1, .5, .2), 100, 1, 2, 60, 0, "", 1)
+    assert selling(p, Quote(0, [(4, 1), (3, 5)]), 1) == 3.5 and selling(p, None, 1) is None
+    p.since = 1
+    assert selling(p, None, 300) is None and selling(p, None, 700) == pytest.approx(4.0)
+    assert selling(p, Quote(0, [(4, 1)]), 1) == pytest.approx((4 + 4 * 0.97) / 2)
+
+
+def test_day_limit():
+    a = Account("x", "india")
+    a.day = -5_000
+    assert "limit" in a.why_not("M")
+
+
+# -- fixed rules -----------------------------------------------------------------------------------------------------------
+def test_same_prices_same_decisions(played):
+    sim, bars = world()
+    e = begin(sim, bars, ts(DAY, 5, 30))
+    play(sim, bars, e, ts(DAY, 5, 30), ts(DAY, 23, 0))
+    assert [f.__repr__() for f in e.finished] == [f.__repr__() for f in played[2].finished] and [t.net for t in e.trades] == [t.net for t in played[2].trades]
+
+
+def test_a_restart_changes_nothing_that_is_remembered(played, tmp_path):
+    """The program moves to another computer at noon: accounts, open trades and followed signals go on. Finished candles are read again."""
+    sim, bars = world()
+    noon = ts(DAY, 12, 20)
+    e = begin(sim, bars, ts(DAY, 5, 30))
+    play(sim, bars, e, ts(DAY, 5, 30), noon)
+    save(e, tmp_path, noon, {"India": "ok"}, "29 Jan 2027")
+    n = begin(sim, bars, noon)
+    assert load(n, tmp_path)
+    assert n.pack() == json.loads(json.dumps(e.pack(), default=lambda o: o.item()))
+    play(sim, bars, e, noon, ts(DAY, 23, 0))
+    play(sim, bars, n, noon, ts(DAY, 23, 0))
+    assert len(n.trades) >= 0.9 * len(e.trades) and not n.errors
+    for a in n.accounts.values():
+        assert a.cash == pytest.approx(CAPITAL + a.done - sum(p.paid + p.fee for p in a.open))
+
+
+def test_no_strategy_sees_the_future():
+    """Cutting off everything after a moment does not change any signal before it."""
+    sim, bars = world(7)
+    a, cut = ts(DAY, 5, 30), ts(DAY, 13)
+    e = begin(sim, bars, a)
+    play(sim, bars, e, a, ts(DAY, 18))
+    sim2, _ = world(7)
+    short = {k: [m for m in x if m.t < cut] for k, x in bars.items()}
+    f = begin(sim2, short, a)
+    play(sim2, short, f, a, cut)
+    mine = lambda e: sorted((x.ts, x.rule, x.market, x.side, x.stop) for x in [*e.finished, *e.following] if x.ts < cut)  # noqa: E731
+    assert mine(e) == mine(f) and len(mine(e)) > 30
+
+
+def test_most_strategies_find_something():
+    seen = set()
+    for seed in (1, 20, 40):
+        sim, bars = world(seed)
+        e = begin(sim, bars, ts(DAY, 5, 30))
+        play(sim, bars, e, ts(DAY, 5, 30), ts(DAY, 22))
+        seen |= {f.rule for f in [*e.finished, *e.following]}
+        assert not e.errors, e.last_error
+    assert len(seen) >= 24, sorted(set(RULES) - seen)
+
+
+def test_every_rule_has_a_name_and_a_source():
+    text = open("docs/SOURCES.md", encoding="utf-8").read()
+    for r in RULES.values():
+        assert r.name in text and r.idea in text
+    assert sum(r.control for r in RULES.values()) == 1 and len(KEYS) == len(RULES) - 1
+
+
+# -- the model ----------------------------------------------------------------------------------------------------------------
+def lessons(n, good="with 15m trend", seed=3):
+    r, out = np.random.default_rng(seed), []
+    for i in range(n):
+        x = [0.0] * len(FACTS)
+        x[FACTS.index(good)] = float(r.choice([-1, 1]))
+        x[FACTS.index("volume")] = float(r.uniform(-1, 1))
+        out.append(dict(rule=KEYS[i % 5], group="stock", side=1, ts=i * 2000.0, x=x, r=0.5 * x[FACTS.index(good)] + float(r.normal(0, 1)) - 0.1))
+    return out
+
+
+def test_the_model_learns_which_situation_pays():
+    m = Model()
+    for i in range(5):
+        m.learn(lessons(400, seed=i), {KEYS[0]: 2000.0, KEYS[1]: -2000.0})
+    with_, against = ([1.0 if k == "with 15m trend" else 0.0 for k in FACTS], [-1.0 if k == "with 15m trend" else 0.0 for k in FACTS])
+    assert m.ready and m.score(KEYS[2], "stock", with_) > 0.15 and m.score(KEYS[2], "stock", against) < -0.3
+    assert m.weight[KEYS[0]] > 1 > m.weight[KEYS[1]] and m.score(KEYS[0], "stock", with_) > m.score(KEYS[1], "stock", with_)
+    assert m.lessons()[0][0][0] == "with 15m trend"
+
+
+def test_the_model_is_repeatable_and_survives_a_restart():
+    a, b = Model(), Model()
+    for m in (a, b):
+        m.learn(lessons(300), {})
+    c = Model.unpack(json.loads(json.dumps(a.pack())))
+    x = lessons(1)[0]["x"]
+    assert a.expect(KEYS[1], "stock", x) == b.expect(KEYS[1], "stock", x) and c.expect(KEYS[1], "stock", x) == pytest.approx(a.expect(KEYS[1], "stock", x), abs=1e-4)
+
+
+def test_without_knowledge_it_does_not_trade_on_its_own_judgement():
+    m = Model()
+    assert not m.ready and m.score(KEYS[0], "stock", [0.0] * len(FACTS)) <= 0
+
+
+def test_the_end_of_a_day(played, tmp_path):
+    sim, bars = world()
+    e = begin(sim, bars, ts(DAY, 5, 30))
+    play(sim, bars, e, ts(DAY, 5, 30), ts(DAY, 23, 0))
+    n, before = len(e.trades), dict(e.model.weight)
+    save(e, tmp_path, sim.now, {"India": "ok"}, "29 Jan 2027")
+    close_day(e, tmp_path, ts(DAY + timedelta(days=1), 0))
+    page, csv = (tmp_path / "days" / "2026-12-30.md").read_text(), (tmp_path / "trades.csv").read_text()
+    assert csv.count("\n") == n + 1 and "Weight before" in page and e.model.weight != before and e.model.days == 1 and e.model.seen > 50
+    assert not e.trades and not e.finished and all(a.day == 0 for a in e.accounts.values()) and e.day == DAY + timedelta(days=1)
+    front = report.front(e, sim.now, {"India": "ok"}, "29 Jan 2027")
+    assert "Day by day" in front and "The model's account" in front and "Coin flip" in front and "None" not in front
+    assert e.history[-1]["money"] and sum(e.history[-1]["money"].values()) == pytest.approx(sum(a.done for a in e.accounts.values() if a.who != MODEL), abs=0.5)
+
+
+# -- the data flow ----------------------------------------------------------------------------------------------------------------
+def listing():
+    end = int(ts(date(2027, 1, 5), 23, 59) * 1000)
+    late = int(ts(date(2027, 1, 25), 23, 59) * 1000)
+    base = dict(tick_size=5.0, qty_multiplier=1.0)
+    nse = [dict(base, segment="NSE_FO", instrument_type=t, underlying_symbol="NIFTY", underlying_type="INDEX", underlying_key="NSE_INDEX|Nifty 50", instrument_key=f"NSE_FO|{t}{k}", trading_symbol=f"NIFTY {k} {t}", strike_price=float(k), lot_size=65, expiry=end)
+           for k in range(24800, 25250, 50) for t in ("CE", "PE")]
+    nse += [dict(base, segment="NSE_FO", instrument_type=t, underlying_symbol="TCS", underlying_type="EQUITY", underlying_key="NSE_EQ|TCS", instrument_key=f"NSE_FO|T{t}{k}", trading_symbol=f"TCS {k} {t}", strike_price=float(k), lot_size=175, expiry=late) for k in range(3000, 3200, 20) for t in ("CE", "PE")]
+    nse += [dict(base, segment="NSE_FO", instrument_type="FUT", underlying_symbol=u, name=n, instrument_key=f"NSE_FO|F{u}", expiry=late, lot_size=1, trading_symbol=u) for u, n in (("NIFTY", "NIFTY"), ("TCS", "TATA CONSULTANCY SERV LT"))]
+    nse += [dict(base, segment="NSE_FO", instrument_type="CE", underlying_symbol="011NSETEST", underlying_type="EQUITY", underlying_key="x", instrument_key="x", strike_price=1.0, lot_size=1, expiry=late, trading_symbol="x")]
+    mcx = [dict(segment="MCX_FO", instrument_type=t, underlying_symbol=u, underlying_key=f"MCX_FO|{u}F", instrument_key=f"MCX_FO|{u}{t}{k}", trading_symbol=f"{u} {k} {t}", strike_price=float(k), lot_size=q, qty_multiplier=float(q), expiry=int(ts(date(2027, 1, 15), 23, 59) * 1000))
+           for u, q in (("CRUDEOIL", 100), ("CRUDEOILM", 10)) for k in range(7300, 7700, 50) for t in ("CE", "PE")]
+    return {"NSE": nse, "BSE": [], "MCX": mcx}
+
+
+def test_india_reads_prices_and_finds_options():
+    lists, volume = listing(), {"n": 1000}
+
+    def get(url, headers=None, tries=3, timeout=12):
+        for x, rows in lists.items():
+            if url.endswith(f"/{x}.json.gz"):
+                return gzip.compress(json.dumps(rows).encode())
+        assert headers["Authorization"] == "Bearer secret"
+        from urllib.parse import unquote
+        keys = unquote(url.split("instrument_key=")[1]).split(",")
+        price = {"NSE_INDEX|Nifty 50": 25010.0, "NSE_EQ|TCS": 3105.0, "MCX_FO|CRUDEOILF": 7480.0}
+        return json.dumps(dict(data={k: dict(instrument_token=k, last_price=price.get(k, 50.0), volume=volume["n"], oi=5e6, total_buy_quantity=300, total_sell_quantity=100,
+                                             depth=dict(buy=[dict(price=49.9, quantity=650)], sell=[dict(price=50.0, quantity=1300), dict(price=0, quantity=0)])) for k in keys})).encode()
+    i, now = data.India("secret", get), ts(DAY, 11)
+    ms = i.load(now)
+    assert sorted(ms) == ["CRUDEOIL", "NIFTY", "TCS"] and ms["NIFTY"]["volume"] == "NSE_FO|FNIFTY" and ms["CRUDEOIL"]["chart"] == "MCX_FO|CRUDEOILF"
+    i.poll(now, list(ms))
+    volume["n"] = 1600
+    got = i.poll(now + 5, list(ms))
+    assert got["TCS"]["bars"][0].v == 600 and got["TCS"]["book"] == 0.5 and got["TCS"]["bars"][0].oi == 5e6 and got["NIFTY"]["bars"][0].c == 25010
+    cs = i.contracts("CRUDEOIL", 1, 7480, 120, now)
+    assert {c.worth for c in cs} == {100.0, 10.0} and all(c.call for c in cs) and min(c.strike for c in cs) == 7450
+    cs = i.contracts("NIFTY", -1, 25010, 120, now)
+    q = i.quotes(cs)[cs[0].key]
+    assert max(c.strike for c in cs) == 25050 and q.bids == [(49.9, 10.0)] and q.asks == [(50.0, 20.0)] and cs[0].expiry == ts(date(2027, 1, 5), 15, 30)
+    assert "secret" not in repr(i.state)
+
+
+def test_crypto_reads_candles_and_options():
+    now = ts(DAY, 11)
+
+    def get(url, headers=None, tries=3, timeout=12):
+        if "klines" in url:
+            t = int(now // 60 * 60000)
+            return json.dumps([[t - 60000 * k, "49000", "49100", "48900", "49050", "12", 0, 0, 0, "9", 0, 0] for k in (2, 1, 0)]).encode()
+        if "l2orderbook" in url:
+            return json.dumps(dict(result=dict(buy=[dict(price="49040", size=300)], sell=[dict(price="49060", size=100), dict(price="60000", size=9999)]))).encode()
+        if "contract_types" in url:
+            return json.dumps(dict(result=[dict(symbol=f"{s}-BTC-{k}-020127", oi_contracts="100", mark_price="800", quotes=dict(best_bid="795", bid_size="50", best_ask="805", ask_size="60")) for s in "CP" for k in (48000, 49000, 50000)])).encode()
+        return json.dumps(dict(result=dict(oi="1067"))).encode()
+    c = data.Crypto(get)
+    got = c.poll(now, ["BTC"])["BTC"]
+    assert len(got["bars"]) == 3 and got["bars"][0].buy == 9 and got["book"] == 0.5 and got["bars"][-1].oi == 1067
+    cs = c.contracts("BTC", 1, 49050, 120, now)
+    assert [x.strike for x in cs] == [48000, 49000, 50000] and cs[0].expiry == ts(date(2027, 1, 2), 17, 30) and cs[0].worth == pytest.approx(0.085)
+    assert c.quotes(cs)[cs[0].key].ask == 805 and data.nearest(c.chain("BTC", 49050, now), 49050) == (50000, 49000, 100, 100)
+
+
+def test_news():
+    assert tone("Oil prices surge as OPEC cuts output") == 1 and tone("Bitcoin slumps after hack") == -1 and tone("Board meeting on Friday") == 0
+    now = ts(DAY, 11)
+    when = datetime.fromtimestamp(now - 60).astimezone(IST).strftime("%a, %d %b %Y %H:%M:%S +0530")
+    xml = f"<rss><channel><item><title>Reliance Industries bags order worth 900 crore</title><pubDate>{when}</pubDate></item></channel></rss>".encode()
+    n = News({"RELIANCE": "Reliance Industries Ltd", "TCS": "Tata Consultancy Services"}, lambda url, *a: xml if "announcements" in url else b"<rss><chan")
+    got = n.read(now)
+    assert got == [("RELIANCE", 1, "Reliance Industries bags order worth 900 crore")] and n.read(now) == [] and any("ParseError" in w for w in n.wrong)      # a page that is cut off stops nothing
+
+
+def test_no_way_to_place_an_order():
+    import pathlib
+    text = "".join(p.read_text() for p in pathlib.Path("src").rglob("*.py")).lower()
+    assert "/order" not in text and "place_order" not in text and at(DAY, datetime.min.time()) > 0
