@@ -83,7 +83,7 @@ def _best(e: Engine, kind: str | int, n: int) -> str:
 def small(e: Engine) -> list[str]:
     """The strategies in all their forms, the combinations, and the test against luck."""
     c, ideas = e.combos, len(KEYS)
-    forms = [p for _, p in c.every("form")]
+    forms = [p for _, p in c.every("form") if p.trades]
     out = [f"## All {len(variants.ALL):,} strategies", "",
            f"Each of the {ideas} ideas runs with usual, short and long candles, with three ways out (its own target; a near target that wins often but little; a stop that follows the price), "
            "and once more only when at least two of these agree: larger trend, high volume, orders on the same side. Each has ₹50,000 for India and ₹50,000 for commodities and crypto.", "",
