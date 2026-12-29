@@ -49,7 +49,10 @@ jobs:
           WENT: ${{ needs.part.result }}
         run: |
           [ "$WENT" = success ] || sleep 120
-          others=$(curl -sf -H "Authorization: Bearer $TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/run.yml/runs?per_page=20" | jq --argjson me "$GITHUB_RUN_ID" '[.workflow_runs[] | select(.id != $me and .status != "completed")] | length')
-          [ "${others:-0}" = 0 ] || { echo "The next part is already waiting."; exit 0; }
+          curl -sf -H "Authorization: Bearer $TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/run.yml/runs?per_page=20" > runs.json || echo '{"workflow_runs":[]}' > runs.json
+          others=$(jq --argjson me "$GITHUB_RUN_ID" '[.workflow_runs[] | select(.id != $me and .status != "completed")] | length' runs.json)
+          [ "$others" = 0 ] || { echo "The next part is already waiting."; exit 0; }
+          before=$(jq --argjson me "$GITHUB_RUN_ID" '[.workflow_runs[] | select(.id != $me)][:3] | map(select(.conclusion == "failure")) | length' runs.json)
+          [ "$WENT" = success ] || [ "$before" -lt 3 ] || { echo "Four faults in a row. The timer tries again later."; exit 0; }
           curl -sSf --retry 5 --retry-all-errors -X POST -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
             "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/run.yml/dispatches" -d '{"ref":"main"}'

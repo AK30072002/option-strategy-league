@@ -395,3 +395,32 @@ def test_no_way_to_place_an_order():
     import pathlib
     text = "".join(p.read_text() for p in pathlib.Path("src").rglob("*.py")).lower()
     assert "/order" not in text and "place_order" not in text and at(DAY, datetime.min.time()) > 0
+
+
+def test_what_did_not_answer_at_the_start_is_tried_again(tmp_path, monkeypatch):
+    from league import run
+    from league.data import Crypto
+    calls = {"n": 0}
+    good = walk_prices(5, "crypto", 48000, 3.5e-4, 3)
+
+    def history(self, k, now, days=9):
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise ConnectionError("no answer")
+        return list(good)
+    monkeypatch.setattr(Crypto, "history", history)
+    monkeypatch.delenv("UPSTOX_ACCESS_TOKEN", raising=False)
+    monkeypatch.delenv("UPSTOX_ANALYTICS_TOKEN", raising=False)
+    r = run.Runner(tmp_path, 9e12, 9e12, False)
+    r.prepare()
+    assert not r.e.markets and r.state["Without history"] == "2 markets"
+    r.again(0.0)
+    assert set(r.e.markets) == {"BTC", "ETH"} and "Without history" not in r.state and not r.missing
+
+
+def test_a_fault_at_midnight_does_not_end_the_month(tmp_path, monkeypatch):
+    from league import run
+    e = Engine(lambda: ts(DAY, 23, 59))
+    monkeypatch.setattr(e, "end_day", lambda: 1 / 0)
+    run.close_day(e, tmp_path, ts(DAY, 23, 59) + 120)
+    assert e.errors["the end of the day"] == 1 and e.day > DAY

@@ -30,6 +30,7 @@ A coin flip runs along as a yardstick. A strategy that is not clearly better tha
 
 ## Limits
 
+- The rules and settings stay as they were on 29 December 2026 for the whole month. Only faults are repaired.
 - Prices are asked for every five seconds. This is not high-frequency trading.
 - For Indian markets the split into buyers and sellers in a hurry is an estimate from the last price and the order book. For crypto it is measured.
 - Paper trades do not move the market, and real orders can be filled worse.

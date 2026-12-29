@@ -74,7 +74,12 @@ def push(out: Path, now: float, tries: int = 4) -> bool:
 
 def close_day(e: Engine, out: Path, now: float) -> None:
     """At midnight in India: the page of the day, the list of trades, and the lesson for the model."""
-    line = e.end_day()
+    try:
+        line = e.end_day()
+    except Exception as x:  # noqa: BLE001 the month goes on without this lesson
+        e._wrong("the end of the day", x)
+        e.new_day(now)
+        return
     (out / "days").mkdir(parents=True, exist_ok=True)
     (out / "days" / f"{line['day']}.md").write_text(report.day_page(e, line), encoding="utf-8")
     f = out / "trades.csv"
@@ -89,55 +94,70 @@ class Runner:
         self.e = Engine(time.time)
         self.sources: list = []
         self.state: dict[str, str] = {}
-        self.news: News | None = None
+        self.news = News({})
         self.heard: list[tuple[str, int, str]] = []
         self.lock = threading.Lock()
         self.chains: dict[str, list[tuple[float, float, float]]] = {}
         self.next: dict[str, float] = {}
         self.lost: dict[str, float] = {}
+        self.missing: list[tuple] = []                 # markets whose history could not be read yet
+        self.retry = 0.0
 
     # -- the start ----------------------------------------------------------------------------------
     def prepare(self, only: str = "") -> None:
         now = time.time()
         print("Carrying on" if load(self.e, self.out) else "Beginning", flush=True)
-        jobs = []
         c = Crypto()
         c.load(now)
         self.sources.append(c)
-        jobs += [(c, k, x) for k, x in c.markets.items()]
+        self._read([(c, k, x) for k, x in c.markets.items()] + self._india(now))
+        self.retry = time.time() + 300
+        print(f"{len(self.e.markets)} markets ready after {time.time() - now:.0f} seconds; {self.state}", flush=True)
+
+    def _india(self, now: float) -> list[tuple]:
         if not token():
             self.state["India"] = "waits for the secret UPSTOX_ACCESS_TOKEN"
-        else:
-            i = India(token())
-            try:
-                i.load(now)
-                i.quotes(next(iter(i.markets.values()))["options"][:1])
-                want = [k for k, x in i.markets.items() if self._soon(x["group"], now)]
-                self.sources.append(i)
-                jobs += [(i, k, i.markets[k]) for k in want]
-                self.state["India"] = f"{len(i.markets)} markets with options" + ("" if want else ", closed now")
-            except (Refused, ConnectionError, KeyError, ValueError) as x:
-                self.state["India"] = f"not reached: {x}"
-                log.warning("India: %s", x)
+            return []
+        i = India(token())
+        try:
+            i.load(now)
+            i.quotes(next(iter(i.markets.values()))["options"][:1])
+        except (Refused, ConnectionError, KeyError, ValueError, StopIteration) as x:
+            self.state["India"] = f"not reached: {x}"
+            log.warning("India: %s", x)
+            return []
+        want = [k for k, x in i.markets.items() if self._soon(x["group"], now)]
+        self.sources.append(i)
+        self.news = News({k: x["name"] for k, x in i.markets.items() if x["group"] == "stock"})
+        self.state["India"] = f"{len(i.markets)} markets with options" + ("" if want else ", closed now")
+        return [(i, k, i.markets[k]) for k in want]
 
+    def _read(self, jobs: list[tuple]) -> None:
+        """The old candles of these markets. What cannot be read is tried again later."""
         def one(j):
             s, k, x = j
             try:
                 return j, s.history(k, time.time())
             except Exception as err:  # noqa: BLE001
                 return j, err
-        bad = []
+        self.missing = []
         with ThreadPoolExecutor(8) as pool:
             for (s, k, x), h in pool.map(one, jobs):
                 if isinstance(h, Exception) or not h:
-                    bad.append(f"{k} ({type(h).__name__ if isinstance(h, Exception) else 'empty'})")
+                    self.missing.append((s, k, x))
                 else:
                     self.e.add(s, k, x["group"], x["name"], h)
-        if bad:
-            log.warning("no history: %s", ", ".join(bad[:20]))
-            self.state["Without history"] = f"{len(bad)} markets"
-        self.news = News({k: x["name"] for s in self.sources if isinstance(s, India) for k, x in s.markets.items() if x["group"] == "stock"})
-        print(f"{len(self.e.markets)} markets ready after {time.time() - now:.0f} seconds; {self.state}", flush=True)
+        self.state.pop("Without history", None)
+        if self.missing:
+            log.warning("no history: %s", ", ".join(k for _, k, _ in self.missing[:20]))
+            self.state["Without history"] = f"{len(self.missing)} markets"
+
+    def again(self, now: float) -> None:
+        """Every ten minutes a second try for what did not answer at the start."""
+        self.retry = now + 600
+        jobs = self.missing + (self._india(now) if token() and not any(isinstance(s, India) for s in self.sources) else [])
+        if jobs:
+            self._read(jobs)
 
     def _soon(self, group: str, now: float) -> bool:
         """Is this group open at some time of this part?"""
@@ -150,10 +170,10 @@ class Runner:
         while time.time() < self.until:
             now = time.time()
             try:
-                got = self.news.read(now) if self.news else []
+                got = self.news.read(now)
                 with self.lock:
                     self.heard += got
-                for s in self.sources:
+                for s in list(self.sources):
                     for k, x in s.markets.items():
                         m = self.e.markets.get(k)
                         if x["group"] in ("index", "crypto") and m is not None and m.price and is_open(x["group"], now):
@@ -215,6 +235,8 @@ class Runner:
                 close_day(self.e, self.out, now)
                 saved = 0.0
             try:
+                if now >= self.retry:
+                    self.again(now)
                 self.look(now)
             except Exception as x:  # noqa: BLE001 one bad moment must not end the part
                 self.e._wrong("step", x)
