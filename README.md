@@ -35,7 +35,7 @@ There are not a thousand different ideas on social media: the same few dozen com
 - with three **ways out**: its own target; a near target, which wins often but little; or no target and a stop that follows the price,
 - **with and without confirmation**: at least two of larger trend, high volume, and orders on the same side.
 
-Six ideas depend on the clock or on orders, not on candles. They have one speed.
+Five ideas depend on the clock or on orders, not on candles. They have one speed.
 
 ## Combinations of two to six
 
