@@ -98,7 +98,9 @@ def small(e: Engine) -> list[str]:
             + ("." if c.full else "; there are so many that only the most frequent ones of each size are counted."), "",
             f"With a closed trade: {c.count(2):,} pairs, {c.count(3):,} triples. With at least {LEAST} trades: " + ", ".join(f"{c.count(n, LEAST):,} of {WORDS[n]}" for n in WORDS) + ".", ""]
     for n in WORDS:
-        out += [f"**The best of {WORDS[n]}**", "", _best(e, n, 8), ""]
+        x = _best(e, n, 8)
+        if x.startswith("|"):
+            out += [f"**The best of {WORDS[n]}**", "", x, ""]
     out += ["*Average*: in units of the planned loss, after costs. *Certainty*: how clearly the average lies above zero. The number after \"of\" is what the luckiest of so many worthless strategies would reach. Below it, a result is no better than luck.", ""]
     if c.named:
         now = {k: c.since(k) for k in c.named}
