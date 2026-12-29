@@ -12,6 +12,7 @@ DAY_LOSS = 5_000.0            # no new trade today after this loss
 OPEN = 3
 POOL = {"index": "india", "stock": "india", "mcx": "world", "crypto": "world"}
 MODEL = "model"
+EACH = "each signal"           # one trade for every signal, from which the combinations and the model are counted
 
 
 @dataclass(slots=True)
@@ -115,7 +116,7 @@ class Account:
         net = got - p.paid - p.fee - fee
         self.cash += got - fee
         self.open.remove(p)
-        self.done, self.day, self.trades, self.won, self.costs = self.done + net, self.day + net, self.trades + 1, self.won + (net > 0), self.costs + p.fee + fee
+        self.done, self.day, self.trades, self.won, self.costs = self.done + net, self.day + net, self.trades + 1, self.won + int(net > 0), self.costs + p.fee + fee
         return Trade(p.id, p.who, p.pool, p.rule, p.market, p.group, p.side, c.symbol, p.lots, p.ts, now, p.spot, spot, p.pay, price, p.fee + fee, net, p.risk, reason, p.why, p.signal, p.guess)
 
 

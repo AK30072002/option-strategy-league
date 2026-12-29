@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha1
+from math import floor, log10
 
 from .clock import new_york
 from .market import Market
@@ -472,6 +473,427 @@ def news(m, a):
         return None
     if turned(m, side):
         return signal(m, side, 1.2 * m.atr15, 2, 120, m.news[-1][2][:80])
+
+
+# -- second collection: what is shown most often in videos, reels and script libraries ------------------------------------------------
+def fresh(m: Market, f) -> bool:
+    """The first minute after a candle of this length was finished."""
+    return f.live is not None and m.ts - f.live.t <= 60
+
+
+def new_york_open(m: Market) -> float:
+    """The moment that counts as the opening: the market's own in India, New York's for commodities and crypto."""
+    return m.day.open_at if m.group in ("index", "stock") else new_york(m.ts).replace(hour=9, minute=30, second=0, microsecond=0).timestamp()
+
+
+@rule("engulfing", "Engulfing candle at a level", "A 5-minute candle swallows the one before right at a price that many watch: yesterday's high or low, the day's average, the 21 average", "tv_engulf", a_day=2)
+def engulfing(m, a):
+    if not fresh(m, m.f5) or len(m.f5.bars) < 3:
+        return None
+    x, z = m.f5.bars[-2], m.f5.bars[-1]
+    side = 1 if z.body > 0 else -1
+    if side * x.body >= 0 or abs(z.body) < 0.7 * m.atr or side * (z.c - x.o) <= 0 or side * (z.o - x.c) > 0.1 * m.atr:
+        return None
+    far = min(x.l, z.l) if side > 0 else max(x.h, z.h)
+    if any(abs(far - v) <= 0.3 * m.atr for v in (m.prev.h, m.prev.l, m.vwap, m.f15.last.e21)):
+        return signal(m, side, side * (m.price - far) + 0.1 * m.atr, 2, 150, "a candle swallowed the one before at a price that many watch")
+
+
+@rule("pin_bar", "Hammer and shooting star", "A 15-minute candle with a long tail at the end of a move; price leaves it on the other side", "tv_hammer", a_day=2)
+def pin_bar(m, a):
+    if len(m.f15.bars) < 13:
+        return None
+    q = m.f15.bars[-1]
+    if q.range < 0.8 * m.atr15:
+        return None
+    for side in (1, -1):
+        tail = min(q.o, q.c) - q.l if side > 0 else q.h - max(q.o, q.c)
+        edge, far = (q.h, q.l) if side > 0 else (q.l, q.h)
+        if tail >= 2 * abs(q.body) and tail >= 0.6 * q.range and 0 < side * (m.price - edge) < 0.5 * m.atr and (far <= m.f15.low(12) if side > 0 else far >= m.f15.high(12)):
+            return signal(m, side, side * (m.price - far), 2, 180, "left a candle with a long tail")
+
+
+@rule("three_candles", "Three soldiers, three crows", "Three strong 5-minute candles in a row out of a quiet time", "common", a_day=2)
+def three_candles(m, a):
+    if not fresh(m, m.f5) or len(m.f5.bars) < 12 or m.rvol < 1.2:
+        return None
+    b = [m.f5.bars[-i] for i in (3, 2, 1)]
+    side = 1 if b[0].body > 0 else -1
+    if any(side * x.body < 0.6 * m.atr or (x.h - x.c if side > 0 else x.c - x.l) > 0.3 * x.range for x in b):
+        return None
+    if m.f5.high(6, 3) - m.f5.low(6, 3) < 3 * m.atr:
+        return signal(m, side, 1.8 * m.atr, 2, 150, "three strong candles in a row out of a quiet time")
+
+
+@rule("star", "Morning star, evening star", "Large candle, small candle, large candle the other way, on 15 minutes at the end of a move", "common", a_day=2)
+def star(m, a):
+    if not fresh(m, m.f15) or len(m.f15.bars) < 16:
+        return None
+    x, y, z = (m.f15.bars[-i] for i in (3, 2, 1))
+    side = 1 if z.body > 0 else -1
+    if side * x.body > -0.8 * m.atr15 or abs(y.body) > 0.35 * abs(x.body) or side * (z.c - (x.o + x.c) / 2) <= 0:
+        return None
+    far = min(x.l, y.l, z.l) if side > 0 else max(x.h, y.h, z.h)
+    if (far <= m.f15.low(15)) if side > 0 else (far >= m.f15.high(15)):
+        return signal(m, side, side * (m.price - far), 2, 180, "large candle, small candle, large candle the other way")
+
+
+@rule("heikin", "Heikin Ashi turn", "The averaged 15-minute candles change their colour after at least three of the other one, with a clean new candle", "tv_heikin", a_day=2)
+def heikin(m, a):
+    if not fresh(m, m.f15) or len(m.f15.bars) < 30:
+        return None
+    b = list(m.f15.bars)[-30:]
+    o, c, out = b[0].o, (b[0].o + b[0].h + b[0].l + b[0].c) / 4, []
+    for x in b[1:]:
+        o, c = (o + c) / 2, (x.o + x.h + x.l + x.c) / 4
+        out.append((o, max(x.h, o, c), min(x.l, o, c), c))
+    side = 1 if out[-1][3] > out[-1][0] else -1
+    if any(side * (q[3] - q[0]) >= 0 for q in out[-4:-1]) or trend(m, "f60") == -side:
+        return None
+    o, h, lo, c = out[-1]
+    if (o - lo if side > 0 else h - o) <= 0.1 * (h - lo):
+        return signal(m, side, 1.2 * m.atr15, 2, 240, "the averaged candles changed their colour")
+
+
+@rule("ohl", "Open is the low, open is the high", "After 15 minutes the first price is still the lowest (or highest) of the day, and price goes on", "ohl", ("index", "stock"), a_day=1)
+def ohl(m, a):
+    if not 15 <= m.since_open <= 75:
+        return None
+    r, d = m.first(15), m.day
+    side = 1 if d.o - d.l <= 2e-4 * d.o else -1 if d.h - d.o <= 2e-4 * d.o else 0
+    if r and side and broke(m, r[0] if side > 0 else r[1], side):
+        return signal(m, side, min(side * (m.price - d.o), 1.5 * m.atr15), 2, 180, f"the first price is still the {'lowest' if side > 0 else 'highest'} of the day")
+
+
+@rule("first_candle", "One candle: break, return, go", "High and low of the first 5-minute candle; price closes outside, comes back to the edge and turns. Target three stops", "tv_one_candle", a_day=2)
+def first_candle(m, a):
+    start = new_york_open(m)
+    if not 900 <= m.ts - start <= 6000 or new_york(m.ts).weekday() > 4:
+        return None
+    r, b = m.span(start, start + 300), m.f5.bars
+    if r is None or r[0] - r[1] > 4 * m.atr:
+        return None
+    q = b[-1]
+    since = [x for x in list(b)[-20:-1] if x.t >= start + 300]
+    for side, level in ((1, r[0]), (-1, r[1])):
+        if any(side * (x.c - level) > 0.2 * m.atr for x in since) and abs((q.l if side > 0 else q.h) - level) <= 0.2 * m.atr and side * (q.c - level) > 0 and turned(m, side):
+            return signal(m, side, side * (m.price - (q.l if side > 0 else q.h)) + 0.4 * m.atr, 3, 150, "came back to the edge of the first 5-minute candle and turned")
+
+
+@rule("nine_twenty", "9:20 breakout", "Price leaves the first 5-minute candle of the day within the first hour", "tv_five", ("index", "stock"), a_day=2)
+def nine_twenty(m, a):
+    r = m.first(5) if 5 <= m.since_open <= 60 else None
+    if r is None or r[0] - r[1] > 4 * m.atr:
+        return None
+    for side, level in ((1, r[0]), (-1, r[1])):
+        if broke(m, level, side):
+            return signal(m, side, r[0] - r[1] + 0.2 * m.atr, 2, 120, "left the first 5-minute candle of the day")
+
+
+@rule("gap_fill", "Gap fill", "The market opened well away from yesterday's close, turns after the first minutes and goes back to it", "icfm_gap", ("index", "stock"), a_day=1)
+def gap_fill(m, a):
+    gap = m.day.o - m.prev.c
+    r = m.first(10) if 10 <= m.since_open <= 150 else None
+    if r is None or abs(gap) < 0.25 * m.usual_range():
+        return None
+    side = -1 if gap > 0 else 1
+    level, way = r[0] if side > 0 else r[1], side * (m.prev.c - m.price)
+    if broke(m, level, side):
+        s = signal(m, side, min(r[0] - r[1], 1.5 * m.atr15), 2, 240, "opened far from yesterday's close and is on the way back")
+        if s and way > 1.2 * s.stop:
+            s.target = way
+            return s
+
+
+@rule("camarilla", "Camarilla breakout, H4 and L4", "Price goes through the outer Camarilla line of the day on the right side of the 21 average", "camarilla", a_day=2)
+def camarilla(m, a):
+    y = m.prev
+    for side in (1, -1):
+        if broke(m, y.c + side * 0.55 * (y.h - y.l), side) and side * (m.price - m.f15.last.e21) > 0:
+            return signal(m, side, 1.2 * m.atr15, 2, 240, f"went through the Camarilla line {'H4' if side > 0 else 'L4'}")
+
+
+@rule("camarilla_fade", "Camarilla reversal, H3 and L3", "In a market without a trend price touches the inner Camarilla line and turns back", "camarilla", a_day=2)
+def camarilla_fade(m, a):
+    if abs(m.straight(60)) > 0.3 or m.since_open < 15:
+        return None
+    y, q = m.prev, m.f5.bars[-1]
+    w = 1.1 * (y.h - y.l)
+    for side in (1, -1):
+        level = y.c - side * w / 4
+        if side * ((q.l if side > 0 else q.h) - level) <= 0 < side * (q.c - level) and turned(m, side):
+            return signal(m, side, side * (m.price - level) + 0.6 * w / 4, 1.5, 180, f"touched the Camarilla line {'L3' if side > 0 else 'H3'} and turned back")
+
+
+@rule("nr7", "Narrowest day of seven", "Yesterday had the smallest range of seven days; price leaves the first half hour. Target three stops", "common", a_day=2)
+def nr7(m, a):
+    x = list(m.ranges)[-7:]
+    r = m.first(30) if len(x) == 7 and x[-1] == min(x) and m.since_open < 300 else None
+    if r is None:
+        return None
+    for side, level in ((1, r[0]), (-1, r[1])):
+        if broke(m, level, side):
+            return signal(m, side, min(r[0] - r[1], 1.5 * m.atr15), 3, 300, "yesterday was the quietest day of seven and price left the first half hour")
+
+
+@rule("fib", "Golden zone, 50 to 61.8 percent", "A clear move gives back half to two thirds and turns there in its old direction", "tv_fib", a_day=2)
+def fib(m, a):
+    b = list(m.f15.bars)[-24:]
+    if len(b) < 24:
+        return None
+    hi, lo = max(range(24), key=lambda i: b[i].h), min(range(24), key=lambda i: b[i].l)
+    top, low, q = b[hi].h, b[lo].l, m.f5.bars[-1]
+    side, size = 1 if lo < hi else -1, top - low
+    if size < 3 * m.atr15 or trend(m, "f60") == -side:
+        return None
+    back = (top - q.l) / size if side > 0 else (q.h - low) / size
+    if 0.48 <= back <= 0.68 and turned(m, side):
+        end = top if side > 0 else low
+        s = signal(m, side, side * (m.price - (end - side * 0.8 * size)), 2, 240, f"gave back {back:.0%} of the move and turned")
+        if s and side * (end - m.price) > 1.2 * s.stop:
+            s.target = side * (end - m.price)
+            return s
+
+
+@rule("vwap_band", "Far from the day's average price", "Price went two standard deviations away from the average price of the day, comes back inside and goes home", "tv_vwap_band", a_day=2)
+def vwap_band(m, a):
+    if m.since_open < 60:
+        return None
+    v, sd, q = m.vwap, m.vwap_sd, m.f5.bars[-1]
+    for side in (1, -1):
+        line, far = v - side * 2 * sd, q.l if side > 0 else q.h
+        if side * (far - line) < 0 < side * (q.c - line) and turned(m, side):
+            s = signal(m, side, side * (m.price - far) + 0.2 * m.atr, 2, 180, "came back from two standard deviations away")
+            if s and side * (v - m.price) > 1.2 * s.stop:
+                s.target = side * (v - m.price)
+                return s
+
+
+@rule("bb_reversal", "Bollinger band reversal", "A 15-minute candle closed outside the band, the next one inside again, in a market without a trend; target is the middle", "tv_built", a_day=2)
+def bb_reversal(m, a):
+    if not fresh(m, m.f15) or len(m.f15.bars) < 25 or abs(m.straight(120)) > 0.25:
+        return None
+    c = m.f15.closes(21)
+    x, y = c[:-1], c[1:]
+    for side in (1, -1):
+        if side * (x[-1] - (x.mean() - side * 2 * x.std())) < 0 < side * (y[-1] - (y.mean() - side * 2 * y.std())):
+            far = min(m.f15.bars[-1].l, m.f15.bars[-2].l) if side > 0 else max(m.f15.bars[-1].h, m.f15.bars[-2].h)
+            s = signal(m, side, side * (m.price - far) + 0.1 * m.atr, 2, 240, "closed outside the Bollinger band and is back inside")
+            if s and side * (y.mean() - m.price) > 1.2 * s.stop:
+                s.target = side * (y.mean() - m.price)
+                return s
+
+
+@rule("rsi_div", "RSI divergence", "Price makes a new low, the RSI does not (or the other way round), and price turns", "tv_div", a_day=2)
+def rsi_div(m, a):
+    if len(m.f5.bars) < 32 or len(m.f5.rsis) < 32:
+        return None
+    b, r = list(m.f5.bars)[-30:], list(m.f5.rsis)[-30:]
+    for side in (1, -1):
+        if not turned(m, side):
+            continue
+        v = [side * (x.l if side > 0 else x.h) for x in b]
+        i = min(range(24), key=lambda k: v[k])
+        j = min(range(26, 30), key=lambda k: v[k])
+        strong = lambda k: side * (r[k] - 50)  # noqa: E731
+        if v[j] < v[i] and strong(i) < -15 and strong(j) > strong(i) + 4:
+            return signal(m, side, side * m.price - v[j] + 0.1 * m.atr, 2, 180, "a new extreme in price, but not in the RSI")
+
+
+@rule("double_bottom", "Double bottom, double top", "Two lows at the same price (W) or two highs (M) on 15 minutes; price breaks the line between them", "tv_patterns", a_day=2)
+def double_bottom(m, a):
+    b = list(m.f15.bars)[-30:]
+    if len(b) < 30:
+        return None
+    for side in (1, -1):
+        v = [side * (x.l if side > 0 else x.h) for x in b]
+        i, j = min(range(22), key=lambda k: v[k]), min(range(23, 30), key=lambda k: v[k])
+        if j - i < 5 or abs(v[i] - v[j]) > 0.4 * m.atr15:
+            continue
+        neck = max(x.h for x in b[i:j + 1]) if side > 0 else min(x.l for x in b[i:j + 1])
+        high = side * neck - (v[i] + v[j]) / 2
+        if high >= 1.5 * m.atr15 and broke(m, neck, side):
+            s = signal(m, side, min(0.5 * high, 1.5 * m.atr15), 2, 240, f"broke the line of a double {'bottom' if side > 0 else 'top'}")
+            if s:
+                s.target = max(high, 1.5 * s.stop)
+                return s
+
+
+@rule("ichimoku", "Ichimoku cross and cloud", "The fast line crosses the slow line on 15 minutes and price is beyond the cloud", "tv_ichimoku", a_day=2)
+def ichimoku(m, a):
+    f = m.f15
+    if not fresh(m, f) or len(f.bars) < 80:
+        return None
+    mid = lambda n, skip=0: (f.high(n, skip) + f.low(n, skip)) / 2  # noqa: E731
+    was, now = mid(9, 1) - mid(26, 1), mid(9) - mid(26)
+    side = 1 if was <= 0 < now else -1 if was >= 0 > now else 0
+    if side and all(side * (m.price - x) > 0 for x in ((mid(9, 26) + mid(26, 26)) / 2, mid(52, 26))):
+        return signal(m, side, 1.5 * m.atr15, 2, 300, "the fast line crossed the slow line beyond the cloud")
+
+
+@rule("psar", "Parabolic SAR", "The parabolic stop of 15 minutes jumps to the other side, on the right side of the 200 average of 5 minutes", "tv_built", a_day=2)
+def psar(m, a):
+    x, y = m.f15.before, m.f15.last
+    if not fresh(m, m.f15) or x.way == y.way or y.way * (m.price - m.f5.last.e200) <= 0:
+        return None
+    return signal(m, y.way, min(abs(m.price - y.sar), 1.8 * m.atr15), 2, 300, "the parabolic stop jumped to the other side")
+
+
+@rule("adx_di", "ADX and directional movement", "The buyers' line crosses the sellers' line on 15 minutes while the ADX is above 20 and rises", "tv_adx", a_day=2)
+def adx_di(m, a):
+    x, y = m.f15.before, m.f15.last
+    if not fresh(m, m.f15) or y.adx < 20 or y.adx <= x.adx:
+        return None
+    side = 1 if x.dmp <= x.dmm and y.dmp > y.dmm else -1 if x.dmp >= x.dmm and y.dmp < y.dmm else 0
+    if side:
+        return signal(m, side, 1.3 * m.atr15, 2, 240, f"directional lines crossed with an ADX of {y.adx:.0f}")
+
+
+@rule("stoch", "Stochastic turn in a trend", "The stochastic of 14 candles leaves its extreme in the direction of the trend of 15 minutes and one hour", "common", a_day=2)
+def stoch(m, a):
+    f, side = m.f5, trend(m)
+    if not side or not fresh(m, f) or len(f.bars) < 20 or trend(m, "f60") != side:
+        return None
+    at = lambda skip: (f.bars[-1 - skip].c - f.low(14, skip)) / max(f.high(14, skip) - f.low(14, skip), 1e-9)  # noqa: E731
+    was, now = at(1), at(0)
+    if (was < 0.2 <= now) if side > 0 else (was > 0.8 >= now):
+        return signal(m, side, 1.6 * m.atr, 2, 180, "the stochastic left its extreme in the direction of the trend")
+
+
+@rule("ema_pullback", "Pullback to the 21 average", "The 9, 21 and 50 averages lie in order; price dips to the 21 average and turns", "algoram", a_day=2)
+def ema_pullback(m, a):
+    y, q = m.f5.last, m.f5.bars[-1]
+    side = 1 if y.e9 > y.e21 > y.e50 else -1 if y.e9 < y.e21 < y.e50 else 0
+    if not side or abs(y.e21 - y.e50) < 0.4 * m.atr:
+        return None
+    if side * ((q.l if side > 0 else q.h) - y.e21) <= 0.1 * m.atr and side * (q.c - y.e21) > 0 and turned(m, side):
+        return signal(m, side, side * (m.price - y.e21) + 0.8 * m.atr, 2, 180, "dipped to the 21 average with all averages in order")
+
+
+@rule("keltner", "Keltner channel breakout", "Price leaves the channel of two usual 15-minute candles around the 21 average, in the direction of the hour", "tv_built", a_day=2)
+def keltner(m, a):
+    y, q = m.f15.last, m.f15.bars[-1]
+    for side in (1, -1):
+        line = y.e21 + side * 2 * m.atr15
+        if 0 < side * (m.price - line) < 0.4 * m.atr15 and side * (q.c - line) <= 0 and trend(m, "f60") == side:
+            return signal(m, side, 1.2 * m.atr15, 2, 240, "left the Keltner channel")
+
+
+@rule("golden_cross", "50 and 200 average cross", "The 50 average crosses the 200 average on 5-minute candles", "ma_cross", a_day=1)
+def golden_cross(m, a):
+    x, y = m.f5.before, m.f5.last
+    if y.n < 210 or not fresh(m, m.f5):
+        return None
+    side = 1 if x.e50 <= x.e200 and y.e50 > y.e200 else -1 if x.e50 >= x.e200 and y.e50 < y.e200 else 0
+    if side and side * (m.price - y.e50) > 0:
+        return signal(m, side, 1.5 * m.atr15, 2.5, 360, "the 50 average crossed the 200 average")
+
+
+@rule("round_number", "Round number", "Price goes through a round number that everybody sees, with buyers (or sellers) in a hurry", "common", a_day=2)
+def round_number(m, a):
+    want = 0.02 * m.price
+    ten = 10 ** floor(log10(want))
+    step = min((ten, 2 * ten, 5 * ten, 10 * ten), key=lambda s: (abs(log10(s / want)), s))
+    level, f = round(m.price / step) * step, m.flow(5)
+    side = 1 if f > 0 else -1
+    if abs(f) >= 0.15 and m.rvol >= 1.1 and broke(m, level, side):
+        return signal(m, side, 1.6 * m.atr, 2, 150, f"went through {level:g}")
+
+
+@rule("asia_sweep", "London takes the Asian range", "In the early hours of London price takes out the high or low of the Asian morning and comes back inside", "gs_reel", ("mcx", "crypto"), a_day=1)
+def asia_sweep(m, a):
+    ny = new_york(m.ts)
+    start = ny.replace(hour=2, minute=0, second=0, microsecond=0).timestamp()
+    r = m.span(max(m.day.open_at, start - 7 * 3600), start) if 0 <= m.ts - start <= 4 * 3600 and ny.weekday() < 5 else None
+    if r is None:
+        return None
+    q = m.f5.bars[-1]
+    for side, level in ((1, r[1]), (-1, r[0])):
+        far = q.l if side > 0 else q.h
+        if side * (far - level) < -0.1 * m.atr and side * (q.c - level) > 0 and turned(m, side):
+            return signal(m, side, side * (m.price - far) + 0.2 * m.atr, 2.5, 240, "took out the Asian range and came back")
+
+
+@rule("choch", "Change of character", "After falling highs and lows price breaks the last high (or the other way round): the structure turns", "reels_smc", a_day=2)
+def choch(m, a):
+    b = list(m.f5.bars)[-40:]
+    if len(b) < 40:
+        return None
+    hi, lo = [], []
+    for i in range(37, 1, -1):
+        x = b[i]
+        if len(hi) < 2 and x.h > b[i - 1].h and x.h >= b[i + 1].h and x.h > b[i - 2].h and x.h >= b[i + 2].h:
+            hi.append(x.h)
+        if len(lo) < 2 and x.l < b[i - 1].l and x.l <= b[i + 1].l and x.l < b[i - 2].l and x.l <= b[i + 2].l:
+            lo.append(x.l)
+        if len(hi) == len(lo) == 2:
+            break
+    if len(hi) < 2 or len(lo) < 2:
+        return None
+    if hi[0] < hi[1] and lo[0] < lo[1] and broke(m, hi[0], 1):
+        return signal(m, 1, min(m.price - lo[0], 2.5 * m.atr), 2, 180, "broke the last high after falling highs and lows")
+    if hi[0] > hi[1] and lo[0] > lo[1] and broke(m, lo[0], -1):
+        return signal(m, -1, min(hi[0] - m.price, 2.5 * m.atr), 2, 180, "broke the last low after rising highs and lows")
+
+
+@rule("outside_bar", "Outside candle", "A 15-minute candle is larger than the one before on both sides; price goes on in the direction it closed", "tv_built", a_day=2)
+def outside_bar(m, a):
+    b = m.f15.bars
+    if len(b) < 2 or not (b[-1].h > b[-2].h and b[-1].l < b[-2].l) or b[-1].range < m.atr15:
+        return None
+    side = 1 if b[-1].body > 0 else -1
+    if 0 < side * (m.price - (b[-1].h if side > 0 else b[-1].l)) < 0.4 * m.atr15 and trend(m, "f60") != -side:
+        return signal(m, side, min(b[-1].range, 1.3 * m.atr15), 2, 180, "went on beyond an outside candle")
+
+
+@rule("lunch", "Breakout after lunch", "Price leaves the quiet range of 12:00 to 13:30 in the last two hours", "icfm_lunch", ("index", "stock"), a_day=1)
+def lunch(m, a):
+    r = m.span(m.day.open_at + 165 * 60, m.day.open_at + 255 * 60) if 255 <= m.since_open <= 330 else None
+    if r is None or r[0] - r[1] > 3 * m.atr15 or m.rvol < 1.1:
+        return None
+    for side, level in ((1, r[0]), (-1, r[1])):
+        if broke(m, level, side):
+            return signal(m, side, min(r[0] - r[1], 1.2 * m.atr15), 2, 100, "left the range of the lunch hours")
+
+
+@rule("climax", "Volume climax", "A huge 5-minute candle with three times the usual volume at a new extreme; price then gives back half of it", "common", a_day=2)
+def climax(m, a):
+    b = m.f5.bars
+    if len(b) < 40:
+        return None
+    z = b[-1]
+    if z.range < 2.2 * m.atr or z.v < 3 * sum(b[-i].v for i in range(2, 22)) / 20:
+        return None
+    side = -1 if z.body > 0 else 1
+    far = z.l if side > 0 else z.h
+    if (far <= m.f5.low(36) if side > 0 else far >= m.f5.high(36)) and side * (m.price - (z.h + z.l) / 2) > 0:
+        return signal(m, side, side * (m.price - far), 1.5, 150, "gave back half of a huge candle with very high volume")
+
+
+@rule("flag", "Flag", "A strong move, a short rest that gives back little, and price leaves the rest in the old direction", "tv_patterns", a_day=2)
+def flag(m, a):
+    b = list(m.f5.bars)[-14:]
+    if len(b) < 14:
+        return None
+    for n in (4, 6, 8):
+        rest, pole = b[-n:], b[-n - 5:-n]
+        move = pole[-1].c - pole[0].o
+        side, hi, lo = 1 if move > 0 else -1, max(x.h for x in rest), min(x.l for x in rest)
+        end = max(x.h for x in pole) if side > 0 else min(x.l for x in pole)
+        if abs(move) < 3 * m.atr or hi - lo > 0.5 * abs(move) or side * (end - (lo if side > 0 else hi)) > 0.5 * abs(move):
+            continue
+        if broke(m, hi if side > 0 else lo, side):
+            return signal(m, side, hi - lo + 0.1 * m.atr, 2, 150, "left a short rest after a strong move")
+
+
+@rule("vwap_reclaim", "Day's average price won back", "After fifty minutes on one side price goes through the average price of the day with volume", "banknifty_vwap", a_day=2)
+def vwap_reclaim(m, a):
+    if m.since_open < 60 or m.rvol < 1.3:
+        return None
+    v = m.vwap
+    side = 1 if m.price > v else -1
+    if broke(m, v, side) and all(side * (m.f5.bars[-i].c - v) < 0 for i in range(1, 11)):
+        return signal(m, side, 1.6 * m.atr, 2, 180, "won back the day's average price with volume")
 
 
 # -- the yardstick --------------------------------------------------------------------------------------------------------------------

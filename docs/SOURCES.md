@@ -1,8 +1,10 @@
 # The strategies and where the ideas come from
 
-The ideas come from public pages, videos and social media. The exact rules are our own reading of them, written in [strategies.py](../src/league/strategies.py). They were fixed on 29 December 2026 before the first trade and stay the same all month. What a page promises about its own idea ("60% success", for example) is not taken over: the month will show it.
+The ideas come from public pages, videos and social media. The exact rules are our own reading of them, written in [strategies.py](../src/league/strategies.py). The first 32 were fixed on 29 December 2026 before the first trade, the second 32 later on the same evening. All stay the same all month. What a page promises about its own idea ("60% success", for example) is not taken over: the month will show it.
 
 Every trade buys a call or a put. The stop and the target are prices of the market, not of the option. The stop is kept between 0.8 and 5 usual 5-minute candles. Indian trades are closed the same day.
+
+Every pair and every triple of these strategies runs as well. The rules are in [combos.py](../src/league/combos.py).
 
 ## 1. Opening range breakout, 15 minutes
 
@@ -228,7 +230,231 @@ A headline of the last half hour, a jump in volume, and price goes the way of th
 - Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart.
 - Idea from: Our own: public headlines and a fixed word list
 
-## 33. Coin flip (yardstick, not an idea)
+## 33. Engulfing candle at a level
+
+A 5-minute candle swallows the one before right at a price that many watch: yesterday's high or low, the day's average, the 21 average.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, gap and engulfing candle](https://in.tradingview.com/script/2TGauvfR-Scalping-Strategy-FVG-Engulfing)
+
+## 34. Hammer and shooting star
+
+A 15-minute candle with a long tail at the end of a move; price leaves it on the other side.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, a test of the reversal candles in a well-known video](https://th.tradingview.com/script/RezOvAzR-Myth-Busting-E02-Quick-Flip-Scalper-PyneSys/)
+
+## 35. Three soldiers, three crows
+
+Three strong 5-minute candles in a row out of a quiet time.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Common chart lore, shown in countless videos and reels; no single source
+
+## 36. Morning star, evening star
+
+Large candle, small candle, large candle the other way, on 15 minutes at the end of a move.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Common chart lore, shown in countless videos and reels; no single source
+
+## 37. Heikin Ashi turn
+
+The averaged 15-minute candles change their colour after at least three of the other one, with a clean new candle.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, Heikin Ashi strategies](https://tr.tradingview.com/scripts/search/backtest/page-26)
+
+## 38. Open is the low, open is the high
+
+After 15 minutes the first price is still the lowest (or highest) of the day, and price goes on.
+
+- Markets: indices, stocks. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: [Kotak Securities, open high open low](https://www.kotaksecurities.com/investing-guide/intraday-trading/understand-open-high-open-low-strategy), [StockGro](https://www.stockgro.club/blogs/intraday-trading/open-high-low-strategy/)
+
+## 39. One candle: break, return, go
+
+High and low of the first 5-minute candle; price closes outside, comes back to the edge and turns. Target three stops.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, one candle and retest, after a well-known video channel](https://in.tradingview.com/script/wWbiUTgx-One-Candle-5min-Retest-Strategy), [three steps at 9:30](https://in.tradingview.com/script/uX2xBOFa-Three-Step-9-30-Range-Scalping)
+
+## 40. 9:20 breakout
+
+Price leaves the first 5-minute candle of the day within the first hour.
+
+- Markets: indices, stocks. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, first five minutes](https://ar.tradingview.com/scripts/5minute)
+
+## 41. Gap fill
+
+The market opened well away from yesterday's close, turns after the first minutes and goes back to it.
+
+- Markets: indices, stocks. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: [ICFM, intraday strategies for India](https://www.icfmindia.com/blog/intraday-trading-for-beginners-in-india-2026-how-to-start-strategies-risk-management-real-market-insights)
+
+## 42. Camarilla breakout, H4 and L4
+
+Price goes through the outer Camarilla line of the day on the right side of the 21 average.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [LuxAlgo, breakouts of H4 and L4](https://www.luxalgo.com/library/indicator/11Of2i0P-camarilla-strategy-breakouts-of-h4-and-l4/), [TradingView, Camarilla with an average](https://in.tradingview.com/script/0Y4mi2k0-Camarilla-Pivots-20-EMA-Strategy)
+
+## 43. Camarilla reversal, H3 and L3
+
+In a market without a trend price touches the inner Camarilla line and turns back.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [LuxAlgo, breakouts of H4 and L4](https://www.luxalgo.com/library/indicator/11Of2i0P-camarilla-strategy-breakouts-of-h4-and-l4/), [TradingView, Camarilla with an average](https://in.tradingview.com/script/0Y4mi2k0-Camarilla-Pivots-20-EMA-Strategy)
+
+## 44. Narrowest day of seven
+
+Yesterday had the smallest range of seven days; price leaves the first half hour. Target three stops.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Common chart lore, shown in countless videos and reels; no single source
+
+## 45. Golden zone, 50 to 61.8 percent
+
+A clear move gives back half to two thirds and turns there in its old direction.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, pullback into the golden zone](https://in.tradingview.com/script/GL00qIOc-Precision-Pullback/)
+
+## 46. Far from the day's average price
+
+Price went two standard deviations away from the average price of the day, comes back inside and goes home.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, scripts on the day's average price and its bands](https://fr.tradingview.com/scripts/search/VWAP/page-26)
+
+## 47. Bollinger band reversal
+
+A 15-minute candle closed outside the band, the next one inside again, in a market without a trend; target is the middle.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, built-in strategies](https://www.tradingview.com/support/folders/43000587406-built-in-strategies/)
+
+## 48. RSI divergence
+
+Price makes a new low, the RSI does not (or the other way round), and price turns.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, RSI divergence](https://my.tradingview.com/scripts/search/the%20strat/page-35)
+
+## 49. Double bottom, double top
+
+Two lows at the same price (W) or two highs (M) on 15 minutes; price breaks the line between them.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, chart patterns](https://in.tradingview.com/scripts/search/backtesting/page-13)
+
+## 50. Ichimoku cross and cloud
+
+The fast line crosses the slow line on 15 minutes and price is beyond the cloud.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, Ichimoku strategies](https://in.tradingview.com/scripts/search/the%20strat/page-32)
+
+## 51. Parabolic SAR
+
+The parabolic stop of 15 minutes jumps to the other side, on the right side of the 200 average of 5 minutes.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, built-in strategies](https://www.tradingview.com/support/folders/43000587406-built-in-strategies/)
+
+## 52. ADX and directional movement
+
+The buyers' line crosses the sellers' line on 15 minutes while the ADX is above 20 and rises.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, momentum and trend indicators](https://br.tradingview.com/scripts/search/Trailing%20stop/page-7)
+
+## 53. Stochastic turn in a trend
+
+The stochastic of 14 candles leaves its extreme in the direction of the trend of 15 minutes and one hour.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Common chart lore, shown in countless videos and reels; no single source
+
+## 54. Pullback to the 21 average
+
+The 9, 21 and 50 averages lie in order; price dips to the 21 average and turns.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [Algoram, option buying setups](https://algoram.in/blog/nifty-options-buying-strategy.html)
+
+## 55. Keltner channel breakout
+
+Price leaves the channel of two usual 15-minute candles around the 21 average, in the direction of the hour.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, built-in strategies](https://www.tradingview.com/support/folders/43000587406-built-in-strategies/)
+
+## 56. 50 and 200 average cross
+
+The 50 average crosses the 200 average on 5-minute candles.
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: [Forex Geek, popular TradingView strategies](https://theforexgeek.com/best-tradingview-strategies/)
+
+## 57. Round number
+
+Price goes through a round number that everybody sees, with buyers (or sellers) in a hurry.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Common chart lore, shown in countless videos and reels; no single source
+
+## 58. London takes the Asian range
+
+In the early hours of London price takes out the high or low of the Asian morning and comes back inside.
+
+- Markets: commodities, crypto. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel [Dhac8VRxd8Z](https://www.instagram.com/reel/Dhac8VRxd8Z/) on trading sessions
+
+## 59. Change of character
+
+After falling highs and lows price breaks the last high (or the other way round): the structure turns.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reels on liquidity sweeps, order blocks and fair value gaps, among them [DhcRBy2xqsd](https://www.instagram.com/reel/DhcRBy2xqsd/)
+
+## 60. Outside candle
+
+A 15-minute candle is larger than the one before on both sides; price goes on in the direction it closed.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, built-in strategies](https://www.tradingview.com/support/folders/43000587406-built-in-strategies/)
+
+## 61. Breakout after lunch
+
+Price leaves the quiet range of 12:00 to 13:30 in the last two hours.
+
+- Markets: indices, stocks. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: [ICFM, five option setups](https://www.icfmindia.com/blog/master-intraday-options-trading-5-winning-strategies-for-consistent-profits) (buying after 1 PM); ours is used on every day, not only on expiry days
+
+## 62. Volume climax
+
+A huge 5-minute candle with three times the usual volume at a new extreme; price then gives back half of it.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Common chart lore, shown in countless videos and reels; no single source
+
+## 63. Flag
+
+A strong move, a short rest that gives back little, and price leaves the rest in the old direction.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [TradingView, chart patterns](https://in.tradingview.com/scripts/search/backtesting/page-13)
+
+## 64. Day's average price won back
+
+After fifty minutes on one side price goes through the average price of the day with volume.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: [Bank Nifty intraday setup](https://bankniftyoptions.com/artigos/banknifty-intraday-setup)
+
+## 65. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 

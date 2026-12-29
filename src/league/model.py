@@ -17,14 +17,15 @@ from .market import Market
 from .strategies import RULES, Around, trend
 
 GROUPS = ("index", "stock", "mcx", "crypto")
-FACTS = ("with 15m trend", "with 1h trend", "straight", "lively", "volume", "order book", "order flow", "open interest", "news", "above average price", "market with it", "early", "late", "costs")
-OWN = ("with 15m trend", "straight", "lively", "volume", "order book", "open interest")       # facts that each strategy may weigh in its own way
+FACTS = ("with 15m trend", "with 1h trend", "straight", "lively", "volume", "order book", "order flow", "open interest", "news", "above average price", "market with it", "early", "late", "costs", "others agree", "others disagree")
+OWN = ("with 15m trend", "straight", "lively", "volume", "order book", "open interest", "others agree")       # facts that each strategy may weigh in its own way
 KEYS = [k for k, r in RULES.items() if not r.control]
 SIZE = 1 + len(GROUPS) + len(FACTS) + len(KEYS) * (1 + len(OWN))
 PRIOR = 12.0                  # as if so many results of zero had been seen before the first one
 FORGET = 0.97                 # yesterday counts a little more than the day before
 LEARNED = 600                 # finished signals before it trades on its own judgement
 CAREFUL = 0.6                 # how much a doubtful expectation is lowered
+PAIR = 40.0                   # as if a pair of strategies had been seen so often with nothing special about it
 BAR = 0.08                    # it follows a signal only if it expects at least this much of the risk after costs
 
 
@@ -32,7 +33,7 @@ def clip(x: float, a: float = -1.0, b: float = 1.0) -> float:
     return float(min(max(x, a), b))
 
 
-def situation(m: Market, side: int, a: Around, stop: float, points: float) -> list[float]:
+def situation(m: Market, side: int, a: Around, stop: float, points: float, agree: int = 0, against: int = 0) -> list[float]:
     """The facts of this moment as numbers between -1 and 1, seen from the side of the trade."""
     lively = m.f5.now.atr / max(np.mean([b.range for b in list(m.f5.bars)[-200:]]), 1e-9)
     d, moved = m.oi_change(30), m.moved(30)
@@ -40,7 +41,7 @@ def situation(m: Market, side: int, a: Around, stop: float, points: float) -> li
     return [round(clip(x), 3) for x in (
         side * trend(m), side * trend(m, "f60"), 2 * side * m.straight(60), lively - 1, (m.rvol - 1) / 2, side * m.book_mean(120), 2 * side * m.flow(10),
         np.sign(moved) * side * 50 * d, side * m.mood(60), side * (m.price - m.vwap) / (3 * m.atr), side * a.breadth, gone < 1.5, 4 <= gone <= 6.5 if m.group in ("index", "stock") else 0.0,
-        points / stop)]
+        points / stop, agree / 4, against / 4)]
 
 
 def label(x: list[float]) -> str:
@@ -70,6 +71,7 @@ class Model:
         self.seen = 0
         self.days = 0
         self.weight = {k: 1.0 for k in KEYS}
+        self.pairs: dict[str, list[float]] = {}              # two strategies together: sum of what they earned beyond the expectation, and how often
         self._solve()
 
     def _solve(self) -> None:
@@ -85,9 +87,15 @@ class Model:
         f = features(rule, group, x)
         return float(f @ self.w), float(np.sqrt(max(f @ self.inverse @ f, 0.0)))
 
-    def score(self, rule: str, group: str, x: list[float]) -> float:
+    def together(self, rule: str, mates: list[str]) -> float:
+        """What the pairs that this signal completes earned beyond the expectation, on average."""
+        x = [self.pairs.get("+".join(sorted((rule, k))), (0.0, 0.0)) for k in mates]
+        return sum(s / (n + PAIR) for s, n in x) / len(x) if x else 0.0
+
+    def score(self, rule: str, group: str, x: list[float], mates: list[str] = ()) -> float:
         """Expectation, a little lowered where little is known, times the strategy's weight if it is a gain."""
         e, unsure = self.expect(rule, group, x)
+        e += self.together(rule, mates)
         s = e - CAREFUL * unsure
         return s * clip(self.weight[rule], 0.3, 2.0) if s > 0 else s
 
@@ -97,11 +105,18 @@ class Model:
         self.a = PRIOR * np.eye(SIZE) + FORGET * (self.a - PRIOR * np.eye(SIZE))
         self.b *= FORGET
         crowd = Counter((r["rule"], r["group"], r["side"], int(r["ts"] // 1800)) for r in rows)      # many stocks at once are one event, not many
-        for r in rows:
-            f = features(r["rule"], r["group"], r["x"])
-            w = crowd[r["rule"], r["group"], r["side"], int(r["ts"] // 1800)] ** -0.5
-            self.a += w * np.outer(f, f)
-            self.b += w * clip(r["r"], -1.5, 3.0) * f
+        if rows:
+            f = np.array([features(r["rule"], r["group"], r["x"]) for r in rows])
+            w = np.array([crowd[r["rule"], r["group"], r["side"], int(r["ts"] // 1800)] ** -0.5 for r in rows])
+            y = np.array([clip(r["r"], -1.5, 3.0) for r in rows])
+            self.a += f.T @ (f * w[:, None])
+            self.b += f.T @ (w * y)
+            self._solve()
+            self.pairs = {k: [s * FORGET, n * FORGET] for k, (s, n) in self.pairs.items()}
+            for r, d, u in zip(rows, y - f @ self.w, w):
+                for k in r.get("mates") or ():
+                    p = self.pairs.setdefault("+".join(sorted((r["rule"], k))), [0.0, 0.0])
+                    p[0], p[1] = p[0] + float(u * d), p[1] + float(u)
         for k in self.weight:
             if k in money:
                 self.weight[k] *= float(np.exp(0.3 * clip(money[k] / 2500)))
@@ -118,13 +133,16 @@ class Model:
         return [p for p in x if p[1] > 0.005][:n], [p for p in x[::-1] if p[1] < -0.005][:n]
 
     def pack(self) -> dict:
-        return dict(rules=KEYS, facts=list(FACTS), a=[[round(v, 5) for v in r] for r in self.a.tolist()], b=[round(v, 5) for v in self.b.tolist()], seen=self.seen, days=self.days, weight=self.weight)
+        return dict(rules=KEYS, facts=list(FACTS), a=[[round(v, 5) for v in r] for r in self.a.tolist()], b=[round(v, 5) for v in self.b.tolist()], seen=self.seen, days=self.days, weight=self.weight, pairs={k: [round(v, 4) for v in x] for k, x in self.pairs.items()})
 
     @classmethod
     def unpack(cls, d: dict) -> "Model":
         m = cls()
         if d["rules"] != KEYS or d["facts"] != list(FACTS):
-            raise ValueError("the saved model belongs to other strategies")
+            if d["seen"]:
+                raise ValueError("the saved model belongs to other strategies")
+            return m                                     # it had learned nothing yet
         m.a, m.b, m.seen, m.days, m.weight = np.array(d["a"]), np.array(d["b"]), d["seen"], d["days"], {k: float(v) for k, v in d["weight"].items()}
+        m.pairs = d["pairs"]
         m._solve()
         return m

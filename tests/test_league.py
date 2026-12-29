@@ -424,3 +424,78 @@ def test_a_fault_at_midnight_does_not_end_the_month(tmp_path, monkeypatch):
     monkeypatch.setattr(e, "end_day", lambda: 1 / 0)
     run.close_day(e, tmp_path, ts(DAY, 23, 59) + 120)
     assert e.errors["the end of the day"] == 1 and e.day > DAY
+
+
+def test_combinations_count_the_same_trades(played):
+    e = played[-1]
+    assert e.combos.purses and any(k.count("+") == 2 for k in e.combos.purses)
+    signals = {f.id: f for f in (*e.finished, *e.following)}
+    pairs = {k: p for k, p in e.combos.purses.items()}
+    for k, p in pairs.items():
+        assert "coin" not in k and len(p.open) <= 3 and p.won <= p.trades
+    for s, ks in e.combos.holders.items():
+        f = signals[s]
+        for k in ks:
+            want = set(k.split("|")[1].split("+"))
+            assert f.rule in want and want <= {f.rule, *f.mates}
+            assert any(x[0] == s for x in e.combos.purses[k].open)
+    held = {p.signal for p in e.each.open}
+    assert set(e.combos.holders) <= held
+
+
+def test_a_combination_needs_the_same_side_and_time(played):
+    e = played[-1]
+    all_ = {f.id: f for f in (*e.finished, *e.following)}
+    for f in all_.values():
+        for k in f.mates:
+            assert any(g.rule == k and g.market == f.market and g.side == f.side and 0 <= f.ts - g.ts <= 900 for g in all_.values())
+
+
+def test_luck_among_many():
+    from league.combos import Purse, hurdle
+    r = np.random.default_rng(1)
+    best = []
+    for _ in range(20):
+        top = 0.0
+        for _ in range(2000):
+            p = Purse()
+            for x in r.normal(0, 1, 30):
+                p.close(0, float(x) * 2500, float(x))
+            top = max(top, p.sure)
+        best.append(top)
+    assert hurdle(2000) > np.median(best) - 0.3           # worthless combinations do not pass as good ones
+    p = Purse()
+    for x in r.normal(0.9, 1, 60):
+        p.close(0, float(x) * 2500, float(x))
+    assert p.sure > hurdle(2000)
+
+
+def test_the_twenty_are_named_once_and_counted_anew():
+    from league.combos import NAMED, Combos
+    c = Combos()
+    for i in range(30):
+        for n in range(25):
+            c.buy(i * 100 + n, "india", "orb15", [f"x{i}"], "NIFTY", 2000.0, 10000.0)
+            c.close(i * 100 + n, 100.0 * i - 500 + n, 2000.0)
+    c.new_day(NAMED - timedelta(days=1))
+    assert not c.named
+    c.new_day(NAMED)
+    assert len(c.named) == 20 and all(c.since(k).trades == 0 for k in c.named)
+    k = next(iter(c.named))
+    c.buy(99999, "india", "orb15", [k.split("+")[1]] if k.split("+")[0].endswith("orb15") else [k.split("|")[1].split("+")[1]], "NIFTY", 2000.0, 10000.0)
+    c.close(99999, -700.0, 2000.0)
+    assert round(c.since(k).done) == -700 and c.since(k).trades == 1
+    was = dict(c.named)
+    c.new_day(NAMED + timedelta(days=1))
+    assert c.named == was
+    d = Combos.unpack(json.loads(json.dumps(c.pack())))
+    assert d.pack() == json.loads(json.dumps(c.pack()))
+
+
+def test_the_model_learns_pairs():
+    m = Model()
+    x = [0.0] * 16
+    rows = [dict(rule="orb15", group="index", side=1, ts=i * 1900.0, x=x, mates=["squeeze"] if i % 2 else ["news"], r=0.8 if i % 2 else -0.8) for i in range(400)]
+    m.learn(rows, {})
+    assert m.score("orb15", "index", x, ["squeeze"]) > 0.1 > m.score("orb15", "index", x, ["news"])
+    assert Model.unpack(json.loads(json.dumps(m.pack()))).pack() == m.pack()

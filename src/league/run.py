@@ -6,6 +6,7 @@ import gzip
 import json
 import logging
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -24,7 +25,8 @@ from .news import News
 log = logging.getLogger("league")
 OUT = Path("out")                      # the working copy of the branch `results`
 PARTS = (clock(2, 55), clock(8, 25), clock(12, 20), clock(17, 40), clock(22, 0))      # a part ends at these times
-SAVE = 900.0
+SAVE = 900.0                            # the report is sent this often,
+DEEP = 3600.0                          # and all that must be remembered this often, because it is large
 
 
 def git(*a: str, cwd: Path | None = None) -> str:
@@ -45,9 +47,11 @@ def load(e: Engine, out: Path) -> bool:
     return True
 
 
-def save(e: Engine, out: Path, now: float, state: dict[str, str], last: str, running: bool = True) -> None:
+def save(e: Engine, out: Path, now: float, state: dict[str, str], last: str, running: bool = True, deep: bool = True) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "README.md").write_text(report.front(e, now, state, last, running), encoding="utf-8")
+    if not deep:
+        return
     raw = gzip.compress(json.dumps(e.pack(), separators=(",", ":"), default=lambda o: o.item()).encode(), 6, mtime=0)
     tmp = out / "state.tmp"
     tmp.write_bytes(raw)
@@ -84,6 +88,7 @@ def close_day(e: Engine, out: Path, now: float) -> None:
     (out / "days" / f"{line['day']}.md").write_text(report.day_page(e, line), encoding="utf-8")
     f = out / "trades.csv"
     f.write_text((f.read_text(encoding="utf-8") if f.exists() else report.HEAD) + report.rows(e.trades), encoding="utf-8")
+    (out / "combinations.csv").write_text(report.combo_rows(e), encoding="utf-8")
     log.info("day %s: %s signals, model %s", line["day"], line["signals"], line["model"])
     e.new_day(now)
 
@@ -102,6 +107,8 @@ class Runner:
         self.lost: dict[str, float] = {}
         self.missing: list[tuple] = []                 # markets whose history could not be read yet
         self.retry = 0.0
+        self.deep = time.time()
+        self.stop = False
 
     # -- the start ----------------------------------------------------------------------------------
     def prepare(self, only: str = "") -> None:
@@ -230,10 +237,10 @@ class Runner:
     def run(self) -> None:
         threading.Thread(target=self._beside, daemon=True).start()
         saved, slow = time.time() - SAVE + 90, 0.0
-        while (now := time.time()) < self.until:
+        while (now := time.time()) < self.until and not self.stop:
             if ist(now).date() != self.e.day:
                 close_day(self.e, self.out, now)
-                saved = 0.0
+                saved = self.deep = 0.0
             try:
                 if now >= self.retry:
                     self.again(now)
@@ -249,10 +256,12 @@ class Runner:
                 log.info("%s; slowest step %.1f s; %s signals open, %s trades today", self.state, slow, len(self.e.following), len(self.e.trades))
                 slow = 0.0
             time.sleep(max(0.05, 1.0 - (time.time() - now)))
-        self.keep(time.time())
+        self.keep(time.time(), True)
 
-    def keep(self, now: float) -> None:
-        save(self.e, self.out, now, self.state, f"{ist(self.last):%d %b %Y}", now < self.last)
+    def keep(self, now: float, deep: bool = False) -> None:
+        deep = deep or now - self.deep >= DEEP
+        save(self.e, self.out, now, self.state, f"{ist(self.last):%d %b %Y}", now < self.last, deep)
+        self.deep = now if deep else self.deep
         if self.send:
             push(self.out, now)
 
@@ -274,6 +283,10 @@ def main() -> None:
         again("yes")
     until = min(last, now + a.minutes * 60 if a.minutes else part_end(now))
     r = Runner(Path(a.out), until, last, a.send)
+    def stop(*_) -> None:
+        r.stop = True
+    for s in (signal.SIGINT, signal.SIGTERM):           # a part that is ended by hand still saves what it knows
+        signal.signal(s, stop)
     r.prepare()
     r.run()
     if a.minutes:

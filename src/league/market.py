@@ -58,6 +58,15 @@ class State:
     su: float = 0.0           # supertrend: upper and lower line and the side
     sl: float = 0.0
     side: int = 0
+    ph: float = 0.0           # high and low of the last candle
+    pl: float = 0.0
+    dmp: float = 0.0          # directional movement and its strength (ADX)
+    dmm: float = 0.0
+    adx: float = 0.0
+    sar: float = 0.0          # parabolic stop: the line, the furthest price, the speed and the side
+    far: float = 0.0
+    speed: float = 0.02
+    way: int = 1
 
     def step(self, b: Bar) -> "State":
         s, c, first = State(self.n + 1, b.c), b.c, self.pc is None
@@ -68,6 +77,21 @@ class State:
         s.atr = self.atr + (tr - self.atr) / k
         d = 0.0 if first else c - self.pc
         s.up14, s.dn14 = self.up14 + (max(d, 0) - self.up14) / k, self.dn14 + (max(-d, 0) - self.dn14) / k
+        up, down = (0.0, 0.0) if first else (b.h - self.ph, self.pl - b.l)
+        s.dmp = self.dmp + ((up if up > down and up > 0 else 0.0) - self.dmp) / k
+        s.dmm = self.dmm + ((down if down > up and down > 0 else 0.0) - self.dmm) / k
+        s.adx = self.adx + ((100 * abs(s.dmp - s.dmm) / (s.dmp + s.dmm) if s.dmp + s.dmm else 0.0) - self.adx) / k
+        s.ph, s.pl = b.h, b.l
+        if first:
+            s.sar, s.far = b.l, b.h
+        else:
+            x = self.sar + self.speed * (self.far - self.sar)
+            x = min(x, self.pl) if self.way > 0 else max(x, self.ph)
+            if (b.l < x) if self.way > 0 else (b.h > x):
+                s.way, s.sar, s.far = -self.way, self.far, b.l if self.way > 0 else b.h
+            else:
+                new = max(self.far, b.h) if self.way > 0 else min(self.far, b.l)
+                s.way, s.sar, s.far, s.speed = self.way, x, new, min(0.2, self.speed + 0.02) if new != self.far else self.speed
         k = min(s.n, 2)
         s.up2, s.dn2 = self.up2 + (max(d, 0) - self.up2) / k, self.dn2 + (max(-d, 0) - self.dn2) / k
         mid = (b.h + b.l) / 2
@@ -100,6 +124,7 @@ class Frame:
         self.before = State()                # the indicators one candle earlier, to see a crossing
         self.live: Bar | None = None
         self._now: State | None = None
+        self.rsis: deque[float] = deque(maxlen=60)
 
     def add(self, m: Bar, start: float) -> bool:
         """Takes one finished minute or the forming one again. True if a candle was finished by this."""
@@ -117,6 +142,7 @@ class Frame:
     def _finish(self) -> None:
         self.before, self.last = self.last, self.last.step(self.live)
         self.bars.append(self.live)
+        self.rsis.append(self.last.rsi)
         self.live = self._now = None
 
     @property
@@ -150,6 +176,7 @@ class Day:
     pv: float = 0.0           # for the average price of the day
     v: float = 0.0
     w: float = 0.0
+    ppv: float = 0.0          # and for how far prices usually are from it
     minutes: list[Bar] = field(default_factory=list)
     zones: list[tuple[float, float, bool]] | None = None
     value: tuple[float, float, float] | None = None
@@ -257,7 +284,8 @@ class Market:
         x = self.day if self.day and self.day.day == d else self.prev
         if x is not None and x.day == d:
             w = m.v or 1e-9
-            x.pv, x.w, x.v = x.pv + (m.h + m.l + m.c) / 3 * w, x.w + w, x.v + m.v
+            p = (m.h + m.l + m.c) / 3
+            x.pv, x.ppv, x.w, x.v = x.pv + p * w, x.ppv + p * p * w, x.w + w, x.v + m.v
             x.minutes.append(m)
         for f in (self.f5, self.f15, self.f60):
             step = f.minutes * 60
@@ -307,6 +335,12 @@ class Market:
         d, m = self.day, self.f1.live
         w = m.v or 1e-9
         return (d.pv + (m.h + m.l + m.c) / 3 * w) / (d.w + w)
+
+    @property
+    def vwap_sd(self) -> float:
+        """How far prices usually were from the day's average price (one standard deviation)."""
+        d = self.day
+        return max(d.ppv / d.w - (d.pv / d.w) ** 2, 0.0) ** 0.5 if d.w else 0.0
 
     @property
     def since_open(self) -> float:

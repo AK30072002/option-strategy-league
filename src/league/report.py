@@ -7,6 +7,7 @@ import numpy as np
 
 from .accounts import CAPITAL, MODEL, Trade
 from .clock import ist
+from .combos import LEAST, NAMED, hurdle
 from .engine import Engine
 from .model import BAR, KEYS, LEARNED
 from .strategies import RULES
@@ -53,6 +54,53 @@ def situations(e: Engine, least: int = 15) -> tuple[list, list]:
     return [r for r in rows if r[3] > 0][:12], [r for r in rows[::-1] if r[3] < 0][:8]
 
 
+def _combo(k: str) -> str:
+    return " + ".join(title(x) for x in k.split("|")[1].split("+"))
+
+
+def _combos(e: Engine, size: int, n: int) -> str:
+    """The best combinations of this size. While few have twenty trades, five are enough to be shown."""
+    c = e.combos
+    least = LEAST if c.count(size, LEAST) >= n else 5
+    x, bar = c.best(n, size, least), hurdle(c.count(0, least))
+    if not x:
+        return ""
+    return table(["Combination", "Money", "Result", "Trades", "Won", "Average", "Certainty", "More than luck?"],
+                 [[_combo(k), "India" if k.startswith("india") else "World", rs(p.done), p.trades, f"{p.won / p.trades:.0%}", f"{p.mean:+.2f}", f"{p.sure:.1f} of {bar:.1f}", "yes, so far" if p.sure > bar and p.trades >= LEAST else "not shown"] for k, p in x], (0, 1, 7))
+
+
+def combinations(e: Engine, n: int = 10) -> list[str]:
+    c, out = e.combos, []
+    keys = len(KEYS)
+    out += ["## Combinations of two and three strategies", "",
+            f"Every pair ({keys * (keys - 1) // 2:,}) and every triple ({keys * (keys - 1) * (keys - 2) // 6:,}) runs with its own ₹50,000 for India and ₹50,000 for commodities and crypto. It buys when all its strategies want the same side of the same market within 15 minutes.", "",
+            f"So far {c.count(2):,} pairs and {c.count(3):,} triples have closed a trade; {sum(p.done > 0 for p in c.purses.values()):,} of them are ahead, {sum(p.done < 0 for p in c.purses.values()):,} behind.", ""]
+    for size, name in ((2, "pairs"), (3, "triples")):
+        x = _combos(e, size, n)
+        if x:
+            out += [f"**The best {name}**", "", x, ""]
+    if c.purses:
+        out += ["*Average*: in units of the planned loss, after costs. *Certainty*: how clearly the average lies above zero. The number after \"of\" is what the luckiest of so many worthless combinations would reach. Below it, a result is no better than luck.", ""]
+    if c.named:
+        rows = []
+        for k in c.named:
+            p = c.since(k)
+            rows.append([_combo(k), "India" if k.startswith("india") else "World", rs(c.named[k][0]), rs(p.done), p.trades, f"{p.won / p.trades:.0%}" if p.trades else "–", f"{p.mean:+.2f}" if p.trades else "–"])
+        now = [c.since(k) for k in c.named]
+        out += [f"### The real test: twenty combinations named on {NAMED:%d %B}", "", "They were chosen by their results until then. Only the days after that count here.", "",
+                table(["Combination", "Money", "Before", "Since then", "Trades", "Won", "Average"], rows, (0, 1)), "", f"All twenty together since then: {rs(sum(p.done for p in now))} in {sum(p.trades for p in now)} trades.", ""]
+    else:
+        out += [f"On the evening of {NAMED:%d %B} the best twenty are named. From then on they are counted anew. Only that shows whether a combination is good or was lucky.", ""]
+    out += ["All of them, once a day: [combinations.csv](combinations.csv).", ""]
+    return out
+
+
+def combo_rows(e: Engine) -> str:
+    out = ["combination,strategies,money,result,trades,won,average,certainty\n"]
+    out += [f"{k.split('|')[1]},{k.count('+') + 1},{k.split('|')[0]},{p.done:.2f},{p.trades},{p.won},{p.mean:.4f},{p.sure:.3f}\n" for k, p in sorted(e.combos.purses.items(), key=lambda x: (-round(x[1].done, 2), x[0])) if p.trades]
+    return "".join(out)
+
+
 def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: bool = True) -> str:
     m, x, held = e.accounts[MODEL, "all"], _sums(e), sum(len(a.open) for a in e.accounts.values())
     coin = next((r for r in x if r["control"]), None)
@@ -62,7 +110,7 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
            f"- **The model's account: {rs(m.value, False)}** of {rs(CAPITAL, False)} ({rs(m.value - CAPITAL)}), {m.trades} closed trades, {m.won} won, {len(m.open)} open.",
            f"- {sum(r['total'] > 0 for r in real)} of {len(real)} strategies are ahead. Together they closed {sum(r['trades'] for r in real)} trades, {held} positions are open now.",
            f"- Yardstick: the coin flip made {rs(coin['total'])} in {coin['trades']} trades. A strategy that is not clearly better than this has shown nothing." if coin else "",
-           f"- The model has learned from {e.model.seen:,} finished signals on {e.model.days} days. " + (f"It follows a signal if it expects at least {BAR:.0%} of the risk after costs." if e.model.ready else f"Until it has {LEARNED} it follows only what several strategies say at the same time, with half the risk."),
+           f"- The model has learned from {e.model.seen:,} finished signals on {e.model.days} days. " + (f"It follows a signal if it expects at least {BAR:.0%} of the risk after costs." if e.model.ready else f"Until it has {LEARNED} it follows only what at least two strategies say within 15 minutes, with half the risk."),
            "- Data: " + "; ".join(f"{k}: {v}" for k, v in state.items()) + ".", ""]
     if not running:
         out.insert(3, "**The month is over.**\n")
@@ -78,9 +126,10 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
         out += [say(good), "", "And where they lose most:", "", say(bad), "", "With so many pairs, some look good by luck alone. A pair with fewer than 50 signals proves nothing.", ""]
     else:
         out += ["Not enough finished signals yet. This table fills after each day.", ""]
+    out += combinations(e)
     up, down = e.model.lessons()
     if e.model.days and (up or down):
-        out += ["What the model has learned about a signal, whatever the strategy: better with " + ", ".join(f"{k} ({v:+.2f})" for k, v in up[:5]) + "; worse with " + ", ".join(f"{k} ({v:+.2f})" for k, v in down[:5]) + ".", ""]
+        out += ["## What the model has learned", "", "What the model has learned about a signal, whatever the strategy: better with " + ", ".join(f"{k} ({v:+.2f})" for k, v in up[:5]) + "; worse with " + ", ".join(f"{k} ({v:+.2f})" for k, v in down[:5]) + ".", ""]
     if e.history:
         out += ["## Day by day", "", table(["Day", "Signals", "Trades", "All strategies", "Best", "Worst", "Model", "Model's account"], [_day(h) for h in reversed(e.history)], (0, 4, 5)), "", "One page for each day: folder [days](days).", ""]
     mine, rest = [t for t in e.trades if t.who == MODEL], [t for t in e.trades if t.who != MODEL]
@@ -97,7 +146,7 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
         out += ["Why signals were not bought today: " + ", ".join(f"{k} ({n})" for k, n in e.said.most_common(6)) + ".", ""]
     if e.errors:
         out += [f"Faults: {sum(e.errors.values())}, the last one: {e.last_error}", ""]
-    return "\n".join([*(l for l in out if l is not None), "---", "The rules of every strategy and where the ideas come from: [docs](../../tree/main/docs). One month cannot prove a strategy: with more than thirty of them, the best one is partly the luckiest one. This is not financial advice.", ""])
+    return "\n".join([*(l for l in out if l is not None), "---", "The rules of every strategy and where the ideas come from: [docs](../../tree/main/docs). One month cannot prove a strategy: with so many of them, the best one is partly the luckiest one. This is not financial advice.", ""])
 
 
 def _day(h: dict) -> list:
