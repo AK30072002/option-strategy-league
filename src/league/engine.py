@@ -159,8 +159,8 @@ class Engine:
         held = self._open()
         if not held:
             return
-        self._quote([p.contract for _, p in held if is_open(p.group, now)], {p.contract.key: p.market for _, p in held})
-        for a, p in held:
+        self._refresh([p for _, p in held], now, 4.5)
+        for _, p in held:
             m, q = self.markets.get(p.market), self.quotes.get(p.contract.key)
             if q and q.bids and now - q.ts < 120:
                 p.last = q.bid
@@ -176,10 +176,16 @@ class Engine:
                     p.closing = "end of the day"
                 if p.closing:
                     p.since = now
-            if p.closing:
-                got = selling(p, q, now)
-                if got is not None:
-                    self.trades.append(a.sell(p, got, m.price if m else p.spot, now, p.closing))
+        ends = [(a, p) for a, p in held if p.closing]
+        self._refresh([p for _, p in ends], now, 1.0)        # the price after the decision counts, not the one before
+        for a, p in ends:
+            got, m = selling(p, self.quotes.get(p.contract.key), now), self.markets.get(p.market)
+            if got is not None:
+                self.trades.append(a.sell(p, got, m.price if m else p.spot, now, p.closing))
+
+    def _refresh(self, ps: list[Position], now: float, old: float) -> None:
+        ps = [p for p in ps if is_open(p.group, now) and not ((q := self.quotes.get(p.contract.key)) and now - q.ts < old)]
+        self._quote([p.contract for p in ps], {p.contract.key: p.market for p in ps})
 
     def _quote(self, cs: list[Contract], market: dict[str, str]) -> None:
         by: dict[int, tuple[object, dict[str, Contract]]] = {}

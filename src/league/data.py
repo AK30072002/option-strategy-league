@@ -96,6 +96,8 @@ class India:
         self.markets: dict[str, dict] = {}           # key -> group, name, chart, volume, future, options
         self.build: dict[str, Bar] = {}
         self.seen: dict[str, float] = {}             # volume of the day at the last look
+        self.oi: dict[str, float] = {}
+        self._oi_at = 0.0
         self.state = "not started"
 
     # -- what exists ----------------------------------------------------------------------------------
@@ -159,7 +161,7 @@ class India:
     # -- live ---------------------------------------------------------------------------------------------------
     def _quotes(self, keys: list[str]) -> dict[str, dict]:
         head = {"Authorization": f"Bearer {self.token}"}
-        parts = [keys[i:i + 200] for i in range(0, len(keys), 200)]
+        parts = [keys[i:i + 250] for i in range(0, len(keys), 250)]
 
         def ask(p):
             self.live.wait()
@@ -169,8 +171,10 @@ class India:
 
     def poll(self, now: float, keys: list[str]) -> dict[str, dict]:
         """For each market the minute that is forming, the waiting orders and the open interest."""
-        want = sorted({self.markets[k][x] for k in keys for x in ("chart", "volume", "future")})
+        more = now - self._oi_at >= 30                # open interest of the stock futures changes slowly
+        want = sorted({self.markets[k][x] for k in keys for x in ("chart", "volume", "future")[:3 if more else 2]})
         got, out = self._quotes(want), {}
+        self._oi_at = now if more else self._oi_at
         t = now // 60 * 60
         for k in keys:
             x = self.markets[k]
@@ -181,6 +185,8 @@ class India:
             new = max(0.0, total - self.seen[k]) if k in self.seen else 0.0
             if total:
                 self.seen[k] = total
+            if c and c.get("oi"):
+                self.oi[k] = number(c["oi"])
             book = (b or {}).get("depth") or {}
             bid, ask = (next((number(r["price"]) for r in book.get(s) or [] if r.get("price")), 0.0) for s in ("buy", "sell"))
             last = number((b or a)["last_price"])
@@ -188,7 +194,7 @@ class India:
             m = self.build.get(k)
             if m is None or m.t != t:
                 m = self.build[k] = Bar(t, p, p, p, p)
-            m.h, m.l, m.c, m.v, m.buy, m.oi = max(m.h, p), min(m.l, p), p, m.v + new, m.buy + new * share, number((c or {}).get("oi"))
+            m.h, m.l, m.c, m.v, m.buy, m.oi = max(m.h, p), min(m.l, p), p, m.v + new, m.buy + new * share, self.oi.get(k, 0.0)
             buy, sell = number((b or {}).get("total_buy_quantity")), number((b or {}).get("total_sell_quantity"))
             out[k] = dict(bars=[Bar(m.t, m.o, m.h, m.l, m.c, m.v, m.buy, m.oi)], book=(buy - sell) / (buy + sell) if buy + sell else 0.0)
         self.state = f"connected, {len(out)} of {len(keys)} markets"
