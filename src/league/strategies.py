@@ -42,6 +42,7 @@ class Rule:
     rest: int = 60                       # minutes until the same market may signal again
     a_day: int = 3                       # signals per market and day
     control: bool = False
+    speeds: int = 3                      # 1: only with the usual candles, because time or orders decide, not candles
 
 
 RULES: dict[str, Rule] = {}
@@ -96,7 +97,7 @@ def orb_retest(m, a):
     r = m.first(30)
     if r is None or not 45 <= m.since_open <= 300:
         return None
-    b = list(m.f5.bars)[-10:]
+    b = m.f5.tail(10)
     for side, level in ((1, r[0]), (-1, r[1])):
         out = any(side * (x.c - level) > 0.5 * m.atr for x in b[:-1])
         back = abs((b[-1].l if side > 0 else b[-1].h) - level) <= 0.25 * m.atr and side * (b[-1].c - level) > 0
@@ -182,7 +183,7 @@ def session_open(m, a):
                     return signal(m, side, min(max(r[0] - r[1], m.atr15), 1.5 * m.atr15), 2, 180, f"left the range of the hour before {name} opened")
 
 
-@rule("eia", "US oil and gas stock report", "On Wednesday (crude) and Thursday (gas) at 10:30 New York time: ignore the first half minute, then follow the way out of the 15 minutes before", "eia", ("mcx",), a_day=1)
+@rule("eia", "US oil and gas stock report", "On Wednesday (crude) and Thursday (gas) at 10:30 New York time: ignore the first half minute, then follow the way out of the 15 minutes before", "eia", ("mcx",), a_day=1, speeds=1)
 def eia(m, a):
     ny = new_york(m.ts)
     if not (("CRUDE" in m.key and ny.weekday() == 2) or ("NAT" in m.key and ny.weekday() == 3)):
@@ -281,7 +282,7 @@ def rel_strength(m, a):
         return signal(m, side, 1.2 * m.atr15, 2, 180, f"{mine - his:+.1%} against {a.lead.name} since the open")
 
 
-@rule("last_half_hour", "Last half hour follows the first", "Research: the first half hour of an index often points the way of the last one", "gao", ("index",), a_day=1)
+@rule("last_half_hour", "Last half hour follows the first", "Research: the first half hour of an index often points the way of the last one", "gao", ("index",), a_day=1, speeds=1)
 def last_half_hour(m, a):
     if not 335 <= m.since_open <= 343 or len(m.day.minutes) < 200:
         return None
@@ -319,7 +320,7 @@ def sweep(m, a):
         return None
     seen += [(m.prev.h, -1, "yesterday's high"), (m.prev.l, 1, "yesterday's low")]
     hi, lo = m.f5.high(36, 3), m.f5.low(36, 3)
-    touched = lambda x, k: sum(abs(getattr(c, k) - x) < 0.25 * m.atr for c in list(m.f5.bars)[-39:-3]) >= 2  # noqa: E731
+    touched = lambda x, k: sum(abs(getattr(c, k) - x) < 0.25 * m.atr for c in m.f5.tail(39)[:-3]) >= 2  # noqa: E731
     if touched(hi, "h"):
         seen.append((hi, -1, "a high touched twice"))
     if touched(lo, "l"):
@@ -332,7 +333,7 @@ def sweep(m, a):
 
 @rule("fvg", "Fair value gap", "A strong move left a gap between three candles; price comes back into it for the first time and turns with the trend", "reels_smc", rest=45)
 def fvg(m, a):
-    b, side = list(m.f5.bars)[-24:], trend(m)
+    b, side = m.f5.tail(24), trend(m)
     if side == 0 or len(b) < 24:
         return None
     for i in range(len(b) - 3, 2, -1):
@@ -352,7 +353,7 @@ def fvg(m, a):
 
 @rule("order_block", "Order block", "The last candle against a strong move that broke the structure; price comes back to it for the first time and turns", "reels_smc", rest=45)
 def order_block(m, a):
-    b = list(m.f15.bars)[-30:]
+    b = m.f15.tail(30)
     if len(b) < 30:
         return None
     for i in range(len(b) - 4, 8, -1):
@@ -426,7 +427,7 @@ def absorption(m, a):
         return signal(m, side, 1.5 * m.atr, 2, 90, f"{f:+.0%} of ten minutes' volume pushed one way and price did not follow")
 
 
-@rule("book", "Pressure in the order book", "Waiting orders lean clearly to one side for three minutes, and price is on the same side of the day's average", "reels_flow", rest=60)
+@rule("book", "Pressure in the order book", "Waiting orders lean clearly to one side for three minutes, and price is on the same side of the day's average", "reels_flow", rest=60, speeds=1)
 def book(m, a):
     x = m.book_mean(180)
     side = 1 if x > 0 else -1
@@ -466,7 +467,7 @@ def oi_wall(m, a):
             return signal(m, side, 1.2 * m.atr15, 2, 180, f"went through {level:g}, the strike with the most open {'calls' if side > 0 else 'puts'}")
 
 
-@rule("news", "Fresh news", "A headline of the last half hour, a jump in volume, and price goes the way of the headline", "news", a_day=1)
+@rule("news", "Fresh news", "A headline of the last half hour, a jump in volume, and price goes the way of the headline", "news", a_day=1, speeds=1)
 def news(m, a):
     side = m.mood(30)
     if not side or m.rvol < 1.5 or side * m.moved(10) < 0.7 * m.atr:
@@ -542,7 +543,7 @@ def star(m, a):
 def heikin(m, a):
     if not fresh(m, m.f15) or len(m.f15.bars) < 30:
         return None
-    b = list(m.f15.bars)[-30:]
+    b = m.f15.tail(30)
     o, c, out = b[0].o, (b[0].o + b[0].h + b[0].l + b[0].c) / 4, []
     for x in b[1:]:
         o, c = (o + c) / 2, (x.o + x.h + x.l + x.c) / 4
@@ -638,7 +639,7 @@ def nr7(m, a):
 
 @rule("fib", "Golden zone, 50 to 61.8 percent", "A clear move gives back half to two thirds and turns there in its old direction", "tv_fib", a_day=2)
 def fib(m, a):
-    b = list(m.f15.bars)[-24:]
+    b = m.f15.tail(24)
     if len(b) < 24:
         return None
     hi, lo = max(range(24), key=lambda i: b[i].h), min(range(24), key=lambda i: b[i].l)
@@ -688,7 +689,7 @@ def bb_reversal(m, a):
 def rsi_div(m, a):
     if len(m.f5.bars) < 32 or len(m.f5.rsis) < 32:
         return None
-    b, r = list(m.f5.bars)[-30:], list(m.f5.rsis)[-30:]
+    b, r = m.f5.tail(30), list(m.f5.rsis)[-30:]
     for side in (1, -1):
         if not turned(m, side):
             continue
@@ -702,7 +703,7 @@ def rsi_div(m, a):
 
 @rule("double_bottom", "Double bottom, double top", "Two lows at the same price (W) or two highs (M) on 15 minutes; price breaks the line between them", "tv_patterns", a_day=2)
 def double_bottom(m, a):
-    b = list(m.f15.bars)[-30:]
+    b = m.f15.tail(30)
     if len(b) < 30:
         return None
     for side in (1, -1):
@@ -816,7 +817,7 @@ def asia_sweep(m, a):
 
 @rule("choch", "Change of character", "After falling highs and lows price breaks the last high (or the other way round): the structure turns", "reels_smc", a_day=2)
 def choch(m, a):
-    b = list(m.f5.bars)[-40:]
+    b = m.f5.tail(40)
     if len(b) < 40:
         return None
     hi, lo = [], []
@@ -872,7 +873,7 @@ def climax(m, a):
 
 @rule("flag", "Flag", "A strong move, a short rest that gives back little, and price leaves the rest in the old direction", "tv_patterns", a_day=2)
 def flag(m, a):
-    b = list(m.f5.bars)[-14:]
+    b = m.f5.tail(14)
     if len(b) < 14:
         return None
     for n in (4, 6, 8):
@@ -896,8 +897,197 @@ def vwap_reclaim(m, a):
         return signal(m, side, 1.6 * m.atr, 2, 180, "won back the day's average price with volume")
 
 
+# -- third collection: from Instagram, 29 December 2026 ------------------------------------------------------------------------------
+@rule("box", "Box theory", "Yesterday's high and low are a box: buy where price turns near the bottom, sell where it turns near the top, nothing in the middle", "ig_box", a_day=2)
+def box(m, a):
+    y, q = m.prev, m.f5.bars[-1]
+    size = y.h - y.l
+    if size < 4 * m.atr or m.since_open < 5:
+        return None
+    for side, edge in ((1, y.l), (-1, y.h)):
+        far = q.l if side > 0 else q.h
+        if -0.05 * size <= side * (far - edge) <= 0.12 * size and side * (q.c - edge) > 0 and turned(m, side):
+            s = signal(m, side, max(side * (m.price - edge), 0.0) + 0.06 * size, 2, 300, f"turned near the {'bottom' if side > 0 else 'top'} of yesterday's box")
+            if s:
+                s.target = max(side * ((y.h + y.l) / 2 - m.price), 1.5 * s.stop)
+                return s
+
+
+@rule("daily_half", "Half of yesterday's candle", "Price takes out yesterday's high or low, stays back inside for three candles, and goes to the middle of yesterday's range", "ig_half", a_day=1)
+def daily_half(m, a):
+    y, b = m.prev, m.f5.tail(12)
+    if len(b) < 12:
+        return None
+    for side, edge in ((1, y.l), (-1, y.h)):
+        took = any(side * ((x.l if side > 0 else x.h) - edge) < 0 for x in b[:-3])
+        if took and all(side * (x.c - edge) > 0 for x in b[-3:]) and side * ((y.h + y.l) / 2 - m.price) > 0 and turned(m, side):
+            far = min(x.l for x in b) if side > 0 else max(x.h for x in b)
+            s, way = signal(m, side, side * (m.price - far) + 0.1 * m.atr, 2, 300, "took out yesterday's edge and stayed back inside"), side * ((y.h + y.l) / 2 - m.price)
+            if s and way > 1.2 * s.stop:
+                s.target = way
+                return s
+
+
+@rule("move_poc", "Busiest price of the last move", "Volume by price over the last strong move; price comes back to the busiest price of that move and turns", "ig_frvp", a_day=2)
+def move_poc(m, a):
+    b = m.f15.tail(24)
+    if len(b) < 24:
+        return None
+    hi, lo = max(range(24), key=lambda i: b[i].h), min(range(24), key=lambda i: b[i].l)
+    side, size, q = 1 if lo < hi else -1, b[hi].h - b[lo].l, m.f5.bars[-1]
+    if size < 3 * m.atr15 or not turned(m, side) or abs(hi - lo) < 2:
+        return None
+    start, end = b[min(hi, lo)].t, b[max(hi, lo)].t + m.f15.minutes * 60
+    bins, low = [0.0] * 24, b[lo].l
+    for x in m.f5.bars:
+        if start <= x.t < end:
+            i, j = int((x.l - low) / size * 23.99), int((x.h - low) / size * 23.99)
+            i, j = max(0, min(i, 23)), max(0, min(j, 23))
+            for n in range(i, j + 1):
+                bins[n] += x.v / (j - i + 1)
+    poc = low + (max(range(24), key=lambda n: bins[n]) + 0.5) / 24 * size
+    if abs((q.l if side > 0 else q.h) - poc) <= 0.35 * m.atr and side * (q.c - poc) > 0:
+        return signal(m, side, side * (m.price - poc) + 0.8 * m.atr, 2, 180, "came back to the busiest price of the last strong move and turned")
+
+
+@rule("pivot_vwap", "Pivot break on the right side of the average", "Above the day's average price only up, below only down; enter when price crosses the next pivot, target the pivot after that", "ig_pivot", a_day=2)
+def pivot_vwap(m, a):
+    y = m.prev
+    p = (y.h + y.l + y.c) / 3
+    lines = sorted((p, 2 * p - y.l, 2 * p - y.h, p + y.h - y.l, p - y.h + y.l))
+    side = 1 if m.price > m.vwap else -1
+    for i, level in enumerate(lines):
+        if broke(m, level, side) and 0 <= i + side < 5:
+            s = signal(m, side, max(side * (m.price - m.vwap), m.atr) if abs(m.price - m.vwap) < 2.5 * m.atr else 1.5 * m.atr, 2, 240, "crossed a pivot on the right side of the day's average price")
+            if s:
+                s.target = max(min(side * (lines[i + side] - m.price), 3 * s.stop), 1.5 * s.stop)
+                return s
+
+
+@rule("breadth_break", "Market breadth, then breakout", "Most stocks go the same way, this one is already one to four percent up (or down), and it leaves its first 15 minutes", "ig_breadth", ("stock",), a_day=1)
+def breadth_break(m, a):
+    r = m.first(15) if m.since_open <= 150 else None
+    side = 1 if a.breadth > 0.25 else -1 if a.breadth < -0.25 else 0
+    if r is None or not side or not 0.01 <= side * (m.price / m.prev.c - 1) <= 0.04 or m.rvol < 1.1:
+        return None
+    if broke(m, r[0] if side > 0 else r[1], side):
+        return signal(m, side, min(r[0] - r[1], 1.3 * m.atr15), 2, 240, f"{side * (m.price / m.prev.c - 1):.1%} on its way, and most stocks go the same way")
+
+
+@rule("ema_rest", "Rest on the 9 and 21 averages", "Price rests for at least three small candles on the right side of both averages, then leaves the rest", "ig_ema_rest", a_day=2)
+def ema_rest(m, a):
+    y, b = m.f5.last, [m.f5.bars[-i] for i in (1, 2, 3)]
+    side = 1 if y.e9 > y.e21 else -1
+    hi, lo = max(x.h for x in b), min(x.l for x in b)
+    if hi - lo > 1.8 * m.atr or any(side * (x.c - y.e9) < 0 for x in b) or side * ((lo if side > 0 else hi) - y.e21) < -0.2 * m.atr or abs(y.e9 - y.e21) < 0.2 * m.atr:
+        return None
+    if broke(m, hi if side > 0 else lo, side):
+        return signal(m, side, hi - lo + 0.1 * m.atr, 2, 150, "left a short rest on the 9 and 21 averages")
+
+
+@rule("first_gap", "First candle with a gap", "Price leaves the first 5-minute candle with a gap between three candles, returns into the gap, and a candle swallows the one before. Target three stops", "ig_first", a_day=1)
+def first_gap(m, a):
+    start = new_york_open(m)
+    if not 900 <= m.ts - start <= 7200 or not fresh(m, m.f5) or new_york(m.ts).weekday() > 4:
+        return None
+    r, b = m.span(start, start + 300), [x for x in m.f5.tail(26) if x.t >= start]
+    if r is None or len(b) < 5:
+        return None
+    x, z = b[-2], b[-1]
+    side = 1 if z.body > 0 else -1
+    edge = r[0] if side > 0 else r[1]
+    if side * x.body >= 0 or side * (z.c - x.o) <= 0:
+        return None
+    for i in range(1, len(b) - 2):
+        lo, hi = (b[i - 1].h, b[i + 1].l) if side > 0 else (b[i + 1].h, b[i - 1].l)
+        if hi - lo > 0.1 * m.atr and side * (b[i].c - edge) > 0 and lo <= (min(x.l, z.l) if side > 0 else max(x.h, z.h)) <= hi:
+            far = min(x.l, z.l) if side > 0 else max(x.h, z.h)
+            return signal(m, side, side * (m.price - far) + 0.1 * m.atr, 3, 150, "came back into the gap after leaving the first candle, and turned")
+
+
+@rule("lower_high", "Yesterday's lower high", "Yesterday's high was below the high of the day before: price often visits yesterday's low (and the other way round)", "ig_hougaard", a_day=1)
+def lower_high(m, a):
+    y, z, r = m.prev, m.prev2, m.first(15)
+    if z is None or r is None or m.since_open > 240:
+        return None
+    side = -1 if y.h < z.h and not y.l > z.l else 1 if y.l > z.l and not y.h < z.h else 0
+    goal = y.l if side < 0 else y.h
+    way = side * (goal - m.price)
+    if side and way > 0 and broke(m, r[0] if side > 0 else r[1], side):
+        s = signal(m, side, min(r[0] - r[1], 1.3 * m.atr15), 2, 300, f"on the way to yesterday's {'high' if side > 0 else 'low'}")
+        if s and way > 1.1 * s.stop:
+            s.target = way
+            return s
+
+
+@rule("chain_side", "Heavier side of the option chain", "Open puts at the price and three strikes above against open calls at the price and three strikes below: the trade goes with those who sold more. Not on the day the options end", "ig_chain", ("index", "crypto"), a_day=2, speeds=1)
+def chain_side(m, a):
+    if m.chain is None or m.chain[2] - m.ts < 15 * 3600:
+        return None
+    puts, calls, _ = m.chain
+    side = 1 if puts >= 1.5 * calls > 0 else -1 if calls >= 1.5 * puts > 0 else 0
+    if side and side * (m.price - m.vwap) > 0 and turned(m, side):
+        return signal(m, side, 1.2 * m.atr15, 1.5, 180, f"{puts:,.0f} open puts against {calls:,.0f} open calls close to the price")
+
+
+@rule("four_agree", "Averages, ADX, RSI and volume together", "The 9 average is beyond the 21 average, the ADX is above 25, the RSI beyond 55 (or below 45) and volume is high, for the first time", "ig_four", a_day=2, rest=120)
+def four_agree(m, a):
+    x, y = m.f5.before, m.f5.last
+    if not fresh(m, m.f5) or x.e9 is None or m.rvol < 1.2:
+        return None
+    say = lambda s: 1 if s.e9 > s.e21 and s.adx > 25 and s.rsi > 55 else -1 if s.e9 < s.e21 and s.adx > 25 and s.rsi < 45 else 0  # noqa: E731
+    side = say(y)
+    if side and say(x) != side and side * (m.price - m.vwap) > 0:
+        return signal(m, side, 1.6 * m.atr, 2, 180, f"averages, ADX {y.adx:.0f}, RSI {y.rsi:.0f} and volume agree")
+
+
+@rule("sweep_shift", "Daily candle: sweep, shift, gap", "Price takes out yesterday's high or low, turns with a strong move that leaves a gap, and returns into that gap", "ig_daily", a_day=1)
+def sweep_shift(m, a):
+    b = m.f5.tail(18)
+    if len(b) < 18:
+        return None
+    for side, edge in ((1, m.prev.l), (-1, m.prev.h)):
+        i = next((n for n in range(len(b) - 4, -1, -1) if side * ((b[n].l if side > 0 else b[n].h) - edge) < 0), None)
+        if i is None or not turned(m, side):
+            continue
+        for n in range(i + 1, len(b) - 2):
+            lo, hi = (b[n - 1].h, b[n + 1].l) if side > 0 else (b[n + 1].h, b[n - 1].l)
+            q = b[-1]
+            if hi - lo > 0.15 * m.atr and side * (b[n].c - edge) > 0 and lo <= (q.l if side > 0 else q.h) <= hi:
+                far = min(x.l for x in b[i:]) if side > 0 else max(x.h for x in b[i:])
+                return signal(m, side, min(side * (m.price - far) + 0.1 * m.atr, 3 * m.atr), 2.5, 240, "took out yesterday's edge, turned with a gap and came back into it")
+
+
+@rule("supertrend_touch", "Supertrend touch with the 200 average", "Price is on the right side of the 200 average, comes back to the supertrend line and turns there", "ig_supertrend", a_day=2)
+def supertrend_touch(m, a):
+    y, q = m.f5.last, m.f5.bars[-1]
+    if y.n < 200 or not y.side or y.side * (m.price - y.e200) <= 0:
+        return None
+    side, line = y.side, y.sl if y.side > 0 else y.su
+    if side * ((q.l if side > 0 else q.h) - line) <= 0.35 * m.atr and side * (q.c - line) > 0 and turned(m, side):
+        return signal(m, side, side * (m.price - line) + 0.4 * m.atr, 2, 180, "came back to the supertrend line and turned")
+
+
+@rule("bos_return", "Break of structure, then return", "Price closed beyond the last high (or low) in a trend; do not follow the break, wait for the return to that level", "ig_bos", a_day=2)
+def bos_return(m, a):
+    b, side, q = m.f5.tail(40), trend(m), m.f5.bars[-1]
+    if len(b) < 40 or not side or not turned(m, side):
+        return None
+    v = [side * (x.h if side > 0 else x.l) for x in b]
+    for i in range(33, 2, -1):
+        if v[i] > max(v[i - 2], v[i - 1]) and v[i] >= max(v[i + 1], v[i + 2]):
+            level = side * v[i]
+            out = next((n for n in range(i + 3, 39) if side * (b[n].c - level) > 0.2 * m.atr), None)
+            if out is None:
+                return None
+            back = side * ((q.l if side > 0 else q.h) - level)
+            if abs(back) <= 0.25 * m.atr and side * (q.c - level) > 0:
+                return signal(m, side, side * (m.price - level) + 0.7 * m.atr, 2, 180, "came back to the level it had broken")
+            return None
+
+
 # -- the yardstick --------------------------------------------------------------------------------------------------------------------
-@rule("coin", "Coin flip (yardstick, not an idea)", "Buys at fixed times on a side fixed by the calendar. A real idea has to beat it", "own", rest=60, a_day=3, control=True)
+@rule("coin", "Coin flip (yardstick, not an idea)", "Buys at fixed times on a side fixed by the calendar. A real idea has to beat it", "own", rest=60, a_day=3, control=True, speeds=1)
 def coin(m, a):
     slot = int(m.ts // 3600)
     h = int(sha1(f"{m.key}{slot}".encode()).hexdigest()[:8], 16)

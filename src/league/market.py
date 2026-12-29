@@ -13,6 +13,19 @@ from .clock import session
 KEEP = 420
 
 
+def once(f):
+    """The answer is kept until the next price: many strategies ask the same."""
+    name = f.__name__
+
+    def ask(self, *a):
+        k = (name, *a)
+        if k not in self.memo:
+            self.memo[k] = f(self, *a)
+        return self.memo[k]
+    ask.__doc__ = f.__doc__
+    return ask
+
+
 def _ema(old: float | None, x: float, n: int) -> float:
     return x if old is None else old + (x - old) * 2 / (n + 1)
 
@@ -125,6 +138,7 @@ class Frame:
         self.live: Bar | None = None
         self._now: State | None = None
         self.rsis: deque[float] = deque(maxlen=60)
+        self._tails: dict[int, list[Bar]] = {}
 
     def add(self, m: Bar, start: float) -> bool:
         """Takes one finished minute or the forming one again. True if a candle was finished by this."""
@@ -144,6 +158,13 @@ class Frame:
         self.bars.append(self.live)
         self.rsis.append(self.last.rsi)
         self.live = self._now = None
+        self._tails.clear()
+
+    def tail(self, n: int) -> list[Bar]:
+        """The last n finished candles."""
+        if n not in self._tails:
+            self._tails[n] = [self.bars[i] for i in range(max(-n, -len(self.bars)), 0)]
+        return self._tails[n]
 
     @property
     def now(self) -> State:
@@ -239,25 +260,30 @@ def volume_by_price(ms: list[Bar]) -> tuple[list[tuple[float, float, bool]], tup
 class Market:
     def __init__(self, key: str, group: str, name: str = ""):
         self.key, self.group, self.name = key, group, name or key
+        self.memo: dict = {}
+        self._ts = 0.0
         self.f1, self.f5, self.f15, self.f60 = Frame(1), Frame(5), Frame(15), Frame(60)
+        self.f3, self.f10, self.f30, self.f120 = Frame(3), Frame(10), Frame(30), Frame(120)
+        self.frames = (self.f3, self.f5, self.f10, self.f15, self.f30, self.f60, self.f120)
+        self.prev2: Day | None = None                        # the day before yesterday
+        self.speeds = (self, View(self, 0.6, self.f3, self.f10, self.f30), View(self, 2.0, self.f10, self.f30, self.f120))
         self.day: Day | None = None
         self.prev: Day | None = None
         self.ranges: deque[float] = deque(maxlen=10)          # high to low of the last days, as a share
         self.usual: dict[int, deque[float]] = {}              # volume by quarter of an hour since the open, over the last days
-        self.ts = 0.0
         self.price = 0.0
         self.book = 0.0              # waiting orders: +1 all buyers, -1 all sellers
         self.books: deque[tuple[float, float]] = deque(maxlen=400)
         self.oi = 0.0
         self.walls: tuple[float, float, float, float] | None = None     # busiest call strike and put strike by open interest, and how it changed in 15 minutes
-        self.pcr = 0.0
-        self.iv = 0.0
+        self.chain: tuple[float, float, float] | None = None            # open puts and calls close to the price, and when these options end
         self.news: list[tuple[float, int, str]] = []         # when first seen, tone, headline
         self.tape_at = 0.0
 
     # -- data in ------------------------------------------------------------------------------------
     def minute(self, b: Bar) -> bool:
         """A finished minute, or the forming one as it stands now. Gives True when a new minute began."""
+        self.memo.clear()
         d, open_at = session(self.group, b.t)
         fresh = self.f1.live is None or b.t > self.f1.live.t
         if not fresh and b.t < self.f1.live.t:
@@ -271,7 +297,7 @@ class Market:
         live = self.f1.live
         live.o, live.h, live.l, live.c, live.v, live.buy, live.oi = b.o, b.h, b.l, b.c, b.v, b.buy, b.oi or live.oi
         self.f1._now = None
-        for f in (self.f5, self.f15, self.f60):
+        for f in self.frames:
             step = f.minutes * 60
             f.add(b, open_at + (b.t - open_at) // step * step)
         x = self.day
@@ -287,7 +313,7 @@ class Market:
             p = (m.h + m.l + m.c) / 3
             x.pv, x.ppv, x.w, x.v = x.pv + p * w, x.ppv + p * p * w, x.w + w, x.v + m.v
             x.minutes.append(m)
-        for f in (self.f5, self.f15, self.f60):
+        for f in self.frames:
             step = f.minutes * 60
             at = open_at + (m.t - open_at) // step * step
             for b in ((f.live,) if f.live else ()) + ((f.bars[-1],) if f.bars else ()):
@@ -299,7 +325,7 @@ class Market:
         if self.f1.live is not None:
             self._end_minute(self.f1.live)
             self.f1._finish()
-            for f in (self.f5, self.f15, self.f60):
+            for f in self.frames:
                 if f.live:
                     f._finish()
         x = self.day
@@ -313,10 +339,19 @@ class Market:
             for i, v in q.items():
                 self.usual.setdefault(i, deque(maxlen=10)).append(v)
             x.minutes = []
-            self.prev = x
+            self.prev2, self.prev = self.prev, x
         self.day = Day(d, open_at, b.o, b.h, b.l, b.c)
 
     # -- what the strategies ask ---------------------------------------------------------------------
+    @property
+    def ts(self) -> float:
+        return self._ts
+
+    @ts.setter
+    def ts(self, now: float) -> None:
+        self._ts = now
+        self.memo.clear()
+
     @property
     def ready(self) -> bool:
         return self.prev is not None and self.f5.last.n >= 60 and self.f15.last.n >= 25 and self.f5.last.atr > 0
@@ -331,12 +366,14 @@ class Market:
         return self.f15.last.atr
 
     @property
+    @once
     def vwap(self) -> float:
         d, m = self.day, self.f1.live
         w = m.v or 1e-9
         return (d.pv + (m.h + m.l + m.c) / 3 * w) / (d.w + w)
 
     @property
+    @once
     def vwap_sd(self) -> float:
         """How far prices usually were from the day's average price (one standard deviation)."""
         d = self.day
@@ -347,6 +384,7 @@ class Market:
         """Minutes since the market opened."""
         return (self.ts - self.day.open_at) / 60
 
+    @once
     def first(self, minutes: int) -> tuple[float, float] | None:
         """High and low of the first minutes of the day, once they are over."""
         if self.since_open < minutes:
@@ -360,13 +398,15 @@ class Market:
         return (max(m.h for m in x), min(m.l for m in x)) if len(x) >= (b - a) / 60 * 0.6 else None
 
     @property
+    @once
     def rvol(self) -> float:
         """Volume of the last 15 minutes against the same time on other days."""
         ms, i = self.day.minutes[-15:], int(max(0.0, self.ts - self.day.open_at) // 900)
-        want = [np.mean(self.usual[j]) for j in (i, i - 1) if self.usual.get(j)]
+        want = [sum(self.usual[j]) / len(self.usual[j]) for j in (i, i - 1) if self.usual.get(j)]
         got = sum(m.v for m in ms) + (self.f1.live.v if self.f1.live else 0)
-        return float(got / np.mean(want)) if want and np.mean(want) > 0 and len(ms) >= 10 else 1.0
+        return got / (sum(want) / len(want)) if want and sum(want) > 0 and len(ms) >= 10 else 1.0
 
+    @once
     def flow(self, minutes: int) -> float:
         """Buyers in a hurry minus sellers in a hurry over the last minutes, as a share of the volume."""
         b = self.f1.bars
@@ -378,6 +418,7 @@ class Market:
         b = self.f1.bars
         return self.price - b[-minutes].c if len(b) >= minutes else 0.0
 
+    @once
     def oi_change(self, minutes: int) -> float:
         """Change of open interest over the last minutes, as a share."""
         b = self.f1.bars
@@ -386,6 +427,7 @@ class Market:
         a = b[-minutes].oi
         return self.oi / a - 1 if a else 0.0
 
+    @once
     def straight(self, minutes: int = 60) -> float:
         """How much of the ground price covered was progress: 1 is a straight line, near 0 is to and fro. The sign is the direction."""
         b = self.f1.bars
@@ -395,13 +437,55 @@ class Market:
         ground = sum(abs(y - x) for x, y in zip(c, c[1:]))
         return (c[-1] - c[0]) / ground if ground else 0.0
 
+    @once
     def book_mean(self, seconds: float) -> float:
         x = [v for t, v in self.books if t >= self.ts - seconds]
         return float(np.mean(x)) if x and self.books[0][0] <= self.ts - 0.8 * seconds else 0.0
 
     def usual_range(self) -> float:
-        return float(np.mean(self.ranges)) * self.price if self.ranges else 0.0
+        return sum(self.ranges) / len(self.ranges) * self.price if self.ranges else 0.0
 
     def mood(self, minutes: float = 60) -> int:
         """Tone of the news first seen in the last minutes."""
         return int(np.sign(sum(s for t, s, _ in self.news if 0 <= self.ts - t <= minutes * 60)))
+
+
+class View:
+    """The same market seen with shorter or longer candles. Everything that is counted in minutes is stretched with them."""
+    __slots__ = ("m", "k", "f5", "f15", "f60")
+
+    def __init__(self, m: Market, k: float, a: Frame, b: Frame, c: Frame):
+        self.m, self.k, self.f5, self.f15, self.f60 = m, k, a, b, c
+
+    def __getattr__(self, name: str):
+        return getattr(self.m, name)
+
+    @property
+    def ready(self) -> bool:
+        return self.m.ready and self.f5.last.n >= 60 and self.f15.last.n >= 25 and self.f60.last.n >= 9 and self.f5.last.atr > 0
+
+    @property
+    def atr(self) -> float:
+        return self.f5.last.atr
+
+    @property
+    def atr15(self) -> float:
+        return self.f15.last.atr
+
+    def first(self, minutes: int):
+        return self.m.first(round(minutes * self.k))
+
+    def flow(self, minutes: int) -> float:
+        return self.m.flow(round(minutes * self.k))
+
+    def moved(self, minutes: int) -> float:
+        return self.m.moved(round(minutes * self.k))
+
+    def oi_change(self, minutes: int) -> float:
+        return self.m.oi_change(round(minutes * self.k))
+
+    def straight(self, minutes: int = 60) -> float:
+        return self.m.straight(round(minutes * self.k))
+
+
+SPEEDS = ("", "fast", "slow")          # candles of 5, 15 and 60 minutes; of 3, 10 and 30; of 10, 30 and 120

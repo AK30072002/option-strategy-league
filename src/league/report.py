@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 from collections import Counter
+from math import comb
 
 import numpy as np
 
+from . import variants
 from .accounts import CAPITAL, MODEL, Trade
 from .clock import ist
 from .combos import LEAST, NAMED, hurdle
 from .engine import Engine
+from .market import SPEEDS
 from .model import BAR, KEYS, LEARNED
 from .strategies import RULES
 
@@ -54,50 +57,78 @@ def situations(e: Engine, least: int = 15) -> tuple[list, list]:
     return [r for r in rows if r[3] > 0][:12], [r for r in rows[::-1] if r[3] < 0][:8]
 
 
-def _combo(k: str) -> str:
-    return " + ".join(title(x) for x in k.split("|")[1].split("+"))
+WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 
 
-def _combos(e: Engine, size: int, n: int) -> str:
-    """The best combinations of this size. While few have twenty trades, five are enough to be shown."""
+def _what(k: str) -> str:
+    k = k.split("|")[1]
+    return variants.title(k) if "~" in k else " + ".join(title(x) for x in k.split("+"))
+
+
+def _place(k: str) -> str:
+    return "India" if k.startswith("india") else "World"
+
+
+def _best(e: Engine, kind: str | int, n: int) -> str:
+    """The best of one kind. While few have twenty trades, five are enough to be shown."""
     c = e.combos
-    least = LEAST if c.count(size, LEAST) >= n else 5
-    x, bar = c.best(n, size, least), hurdle(c.count(0, least))
+    least = LEAST if c.count(kind, LEAST) >= n or kind in (4, 5, 6) else 5
+    x, bar = c.best(n, kind, least), hurdle(c.count("", least))
     if not x:
-        return ""
-    return table(["Combination", "Money", "Result", "Trades", "Won", "Average", "Certainty", "More than luck?"],
-                 [[_combo(k), "India" if k.startswith("india") else "World", rs(p.done), p.trades, f"{p.won / p.trades:.0%}", f"{p.mean:+.2f}", f"{p.sure:.1f} of {bar:.1f}", "yes, so far" if p.sure > bar and p.trades >= LEAST else "not shown"] for k, p in x], (0, 1, 7))
+        return "Not enough closed trades yet."
+    return table(["Strategy" if kind == "form" else "Combination", "Money", "Result", "Trades", "Won", "Average", "Certainty", "More than luck?"],
+                 [[_what(k), _place(k), rs(p.done), p.trades, f"{p.won / p.trades:.0%}", f"{p.mean:+.2f}", f"{p.sure:.1f} of {bar:.1f}", "yes, so far" if p.sure > bar and p.trades >= LEAST else "not shown"] for k, p in x], (0, 1, 7))
 
 
-def combinations(e: Engine, n: int = 10) -> list[str]:
-    c, out = e.combos, []
-    keys = len(KEYS)
-    out += ["## Combinations of two and three strategies", "",
-            f"Every pair ({keys * (keys - 1) // 2:,}) and every triple ({keys * (keys - 1) * (keys - 2) // 6:,}) runs with its own ₹50,000 for India and ₹50,000 for commodities and crypto. It buys when all its strategies want the same side of the same market within 15 minutes.", "",
-            f"So far {c.count(2):,} pairs and {c.count(3):,} triples have closed a trade; {sum(p.done > 0 for p in c.purses.values()):,} of them are ahead, {sum(p.done < 0 for p in c.purses.values()):,} behind.", ""]
-    for size, name in ((2, "pairs"), (3, "triples")):
-        x = _combos(e, size, n)
-        if x:
-            out += [f"**The best {name}**", "", x, ""]
-    if c.purses:
-        out += ["*Average*: in units of the planned loss, after costs. *Certainty*: how clearly the average lies above zero. The number after \"of\" is what the luckiest of so many worthless combinations would reach. Below it, a result is no better than luck.", ""]
+def small(e: Engine) -> list[str]:
+    """The strategies in all their forms, the combinations, and the test against luck."""
+    c, ideas = e.combos, len(KEYS)
+    forms = [p for _, p in c.every("form")]
+    out = [f"## All {len(variants.ALL):,} strategies", "",
+           f"Each of the {ideas} ideas runs with usual, short and long candles, with three ways out (its own target; a near target that wins often but little; a stop that follows the price), "
+           "and once more only when at least two of these agree: larger trend, high volume, orders on the same side. Each has ₹50,000 for India and ₹50,000 for commodities and crypto.", "",
+           f"{len(forms):,} accounts have closed a trade: {sum(p.done > 0 for p in forms):,} are ahead, {sum(p.done < 0 for p in forms):,} behind.", "", _best(e, "form", 15), ""]
+    ways = [(x, [p for k, p in c.every("form") if k.split("~")[2] == x]) for x in variants.EXITS]
+    rows = [[{"plain": "own target", "quick": "near target", "run": "stop follows the price"}[x], f"{sum(p.trades for p in ps):,}", f"{sum(p.won for p in ps) / max(1, sum(p.trades for p in ps)):.0%}", f"{sum(p.r for p in ps) / max(1, sum(p.trades for p in ps)):+.3f}"] for x, ps in ways]
+    if forms:
+        out += ["All strategies by their way out:", "", table(["Way out", "Trades", "Won", "Average"], rows), "", "A high share of won trades is not the same as a gain: the average decides.", ""]
+    out += ["## Combinations of two to six strategies", "",
+            f"From {ideas} ideas {sum(comb(ideas, n) for n in range(2, 7)):,} combinations are possible. One buys when all its strategies want the same side of the same market within 15 minutes, with its own ₹50,000 and ₹50,000. "
+            f"Pairs and triples are followed live. Those of four, five and six are counted from the list of signals every hour, if they have traded at least {LEAST} times"
+            + ("." if c.full else "; there are so many that only the most frequent ones of each size are counted."), "",
+            f"With a closed trade: {c.count(2):,} pairs, {c.count(3):,} triples. With at least {LEAST} trades: " + ", ".join(f"{c.count(n, LEAST):,} of {WORDS[n]}" for n in WORDS) + ".", ""]
+    for n in WORDS:
+        out += [f"**The best of {WORDS[n]}**", "", _best(e, n, 8), ""]
+    out += ["*Average*: in units of the planned loss, after costs. *Certainty*: how clearly the average lies above zero. The number after \"of\" is what the luckiest of so many worthless strategies would reach. Below it, a result is no better than luck.", ""]
     if c.named:
-        rows = []
-        for k in c.named:
-            p = c.since(k)
-            rows.append([_combo(k), "India" if k.startswith("india") else "World", rs(c.named[k][0]), rs(p.done), p.trades, f"{p.won / p.trades:.0%}" if p.trades else "–", f"{p.mean:+.2f}" if p.trades else "–"])
-        now = [c.since(k) for k in c.named]
-        out += [f"### The real test: twenty combinations named on {NAMED:%d %B}", "", "They were chosen by their results until then. Only the days after that count here.", "",
-                table(["Combination", "Money", "Before", "Since then", "Trades", "Won", "Average"], rows, (0, 1)), "", f"All twenty together since then: {rs(sum(p.done for p in now))} in {sum(p.trades for p in now)} trades.", ""]
+        now = {k: c.since(k) for k in c.named}
+        out += [f"## The real test: named on {NAMED:%d %B}", "", "The best twenty strategies and the best twenty combinations were chosen by their results until then. Only the days after that count here.", "",
+                table(["Name", "Money", "Before", "Since then", "Trades", "Won", "Average"],
+                      [[_what(k), _place(k), rs(c.named[k][0]), rs(p.done), p.trades, f"{p.won / p.trades:.0%}" if p.trades else "–", f"{p.mean:+.2f}" if p.trades else "–"] for k, p in now.items()], (0, 1)), "",
+                f"All together since then: {rs(sum(p.done for p in now.values()))} in {sum(p.trades for p in now.values())} trades.", ""]
     else:
-        out += [f"On the evening of {NAMED:%d %B} the best twenty are named. From then on they are counted anew. Only that shows whether a combination is good or was lucky.", ""]
-    out += ["All of them, once a day: [combinations.csv](combinations.csv).", ""]
+        out += [f"On the evening of {NAMED:%d %B} the best twenty strategies and the best twenty combinations are named. From then on they are counted anew. Only that shows whether one is good or was lucky.", ""]
+    out += ["All of them, once a day: [strategies.csv](strategies.csv) and [combinations.csv](combinations.csv). Every signal with its three results: folder [signals](signals).", ""]
     return out
 
 
-def combo_rows(e: Engine) -> str:
-    out = ["combination,strategies,money,result,trades,won,average,certainty\n"]
-    out += [f"{k.split('|')[1]},{k.count('+') + 1},{k.split('|')[0]},{p.done:.2f},{p.trades},{p.won},{p.mean:.4f},{p.sure:.3f}\n" for k, p in sorted(e.combos.purses.items(), key=lambda x: (-round(x[1].done, 2), x[0])) if p.trades]
+def small_rows(e: Engine, kind: str) -> str:
+    """The list of all forms, or of all combinations with at least five trades."""
+    out = [("strategy,candles,way_out,confirmed" if kind == "form" else "combination,strategies") + ",money,result,trades,won,average,certainty\n"]
+    for k, p in sorted(e.combos.every(kind), key=lambda x: (-round(x[1].done, 2), x[0])):
+        if p.trades >= (1 if kind == "form" else 5):
+            pool, name = k.split("|")
+            a = name.split("~")
+            head = f"{a[0]},{a[1]},{a[2]},{'yes' if len(a) > 3 else 'no'}" if kind == "form" else f"{name},{name.count('+') + 1}"
+            out.append(f"{head},{pool},{p.done:.2f},{p.trades},{p.won},{p.mean:.4f},{p.sure:.3f}\n")
+    return "".join(out)
+
+
+def signal_rows(e: Engine) -> str:
+    out = ["id,strategy,candles,confirmed,market,side,contract,lots,time,option_price,planned_loss,result_own_target,result_near_target,result_following_stop,agreed\n"]
+    for x in e.log.values():
+        n = x[-1]
+        out.append(f"{x[0]},{x[1]},{SPEEDS[x[2]] or 'usual'},{'yes' if x[3] else 'no'},{x[4]},{'call' if x[5] > 0 else 'put'},{x[6]},{x[7]},{ist(x[8]):%Y-%m-%d %H:%M:%S},{x[9]:.2f},{x[10]:.2f},{n.get('plain', '')},{n.get('quick', '')},{n.get('run', '')},{' '.join(x[-2])}\n")
     return "".join(out)
 
 
@@ -108,13 +139,13 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
     out = ["# Option strategy league: one month on live prices with paper money", "",
            f"Written {ist(now):%d %b %Y %H:%M}, India time. Began {ist(e.began):%d %b %H:%M}, runs until {last_day}. **Paper money only. Options are only bought, never sold short.**", "",
            f"- **The model's account: {rs(m.value, False)}** of {rs(CAPITAL, False)} ({rs(m.value - CAPITAL)}), {m.trades} closed trades, {m.won} won, {len(m.open)} open.",
-           f"- {sum(r['total'] > 0 for r in real)} of {len(real)} strategies are ahead. Together they closed {sum(r['trades'] for r in real)} trades, {held} positions are open now.",
+           f"- {sum(r['total'] > 0 for r in real)} of {len(real)} ideas are ahead. Together they closed {sum(r['trades'] for r in real)} trades, {held} positions are open now. In all forms they make {len(variants.ALL):,} strategies, see below.",
            f"- Yardstick: the coin flip made {rs(coin['total'])} in {coin['trades']} trades. A strategy that is not clearly better than this has shown nothing." if coin else "",
            f"- The model has learned from {e.model.seen:,} finished signals on {e.model.days} days. " + (f"It follows a signal if it expects at least {BAR:.0%} of the risk after costs." if e.model.ready else f"Until it has {LEARNED} it follows only what at least two strategies say within 15 minutes, with half the risk."),
            "- Data: " + "; ".join(f"{k}: {v}" for k, v in state.items()) + ".", ""]
     if not running:
         out.insert(3, "**The month is over.**\n")
-    out += ["## The strategies", "", "Each has ₹50,000 for Indian stocks and indices and ₹50,000 for commodities and crypto. All results after costs, closed trades.", "",
+    out += ["## The ideas", "", "With usual candles and their own target. Each has ₹50,000 for Indian stocks and indices and ₹50,000 for commodities and crypto. All results after costs, closed trades.", "",
             table(["", "Strategy", "Stocks, indices", "Commodities, crypto", "Together", "Today", "Trades", "Won", "Costs", "All signals", "Average signal", "Model's weight"],
                   [[i, title(r["key"]), rs(r["india"].done) if r["india"] else "–", rs(r["world"].done) if r["world"] else "–", f"**{rs(r['total'])}**", rs(r["today"]), r["trades"], f"{r['won'] / r['trades']:.0%}" if r["trades"] else "–",
                     rs(r["costs"], False), r["signals"], f"{r['mean']:+.2f}" if r["mean"] is not None else "–", f"{e.model.weight[r['key']]:.2f}" if r["key"] in e.model.weight else "–"] for i, r in enumerate(x, 1)], (1,)), "",
@@ -126,7 +157,7 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
         out += [say(good), "", "And where they lose most:", "", say(bad), "", "With so many pairs, some look good by luck alone. A pair with fewer than 50 signals proves nothing.", ""]
     else:
         out += ["Not enough finished signals yet. This table fills after each day.", ""]
-    out += combinations(e)
+    out += small(e)
     up, down = e.model.lessons()
     if e.model.days and (up or down):
         out += ["## What the model has learned", "", "What the model has learned about a signal, whatever the strategy: better with " + ", ".join(f"{k} ({v:+.2f})" for k, v in up[:5]) + "; worse with " + ", ".join(f"{k} ({v:+.2f})" for k, v in down[:5]) + ".", ""]

@@ -378,7 +378,7 @@ def test_crypto_reads_candles_and_options():
     assert len(got["bars"]) == 3 and got["bars"][0].buy == 9 and got["book"] == 0.5 and got["bars"][-1].oi == 1067
     cs = c.contracts("BTC", 1, 49050, 120, now)
     assert [x.strike for x in cs] == [48000, 49000, 50000] and cs[0].expiry == ts(date(2027, 1, 2), 17, 30) and cs[0].worth == pytest.approx(0.085)
-    assert c.quotes(cs)[cs[0].key].ask == 805 and data.nearest(c.chain("BTC", 49050, now), 49050) == (50000, 49000, 100, 100)
+    assert c.quotes(cs)[cs[0].key].ask == 805 and data.nearest(c.chain("BTC", 49050, now), 49050)[:6] == (50000, 49000, 100, 100, 200, 200)
 
 
 def test_news():
@@ -426,21 +426,36 @@ def test_a_fault_at_midnight_does_not_end_the_month(tmp_path, monkeypatch):
     assert e.errors["the end of the day"] == 1 and e.day > DAY
 
 
-def test_combinations_count_the_same_trades(played):
+def test_forms_and_combinations_share_the_same_trades(played):
+    from league.variants import ALL
     e = played[-1]
-    assert e.combos.purses and any(k.count("+") == 2 for k in e.combos.purses)
-    signals = {f.id: f for f in (*e.finished, *e.following)}
-    pairs = {k: p for k, p in e.combos.purses.items()}
-    for k, p in pairs.items():
+    assert len(ALL) == len(set(ALL)) >= 1000
+    signals, kinds = {f.id: f for f in (*e.finished, *e.following)}, set()
+    for k, p in e.combos.purses.items():
         assert "coin" not in k and len(p.open) <= 3 and p.won <= p.trades
-    for s, ks in e.combos.holders.items():
-        f = signals[s]
+        kinds.add(k.count("+") + 1 if "~" not in k else k.split("~")[2])
+    assert {2, 3, "plain", "quick", "run"} <= kinds
+    assert set(e.combos.holders) <= set(e.own)
+    for t, ks in e.combos.holders.items():
+        f = signals[int(t.rstrip("qr"))]
         for k in ks:
-            want = set(k.split("|")[1].split("+"))
-            assert f.rule in want and want <= {f.rule, *f.mates}
-            assert any(x[0] == s for x in e.combos.purses[k].open)
-    held = {p.signal for p in e.each.open}
-    assert set(e.combos.holders) <= held
+            name = k.split("|")[1]
+            assert any(x[0] == t for x in e.combos.purses[k].open)
+            if "~" in name:
+                assert name.split("~")[0] == f.rule and name.split("~")[1] == ("usual", "fast", "slow")[f.speed] and name.split("~")[2][0] == (t[-1] if t[-1] in "qr" else "p")
+            else:
+                want = set(name.split("+"))
+                assert f.rule in want and want <= {f.rule, *f.mates} and not f.speed
+
+
+def test_every_way_out_ends(played):
+    e = played[-1]
+    three = [x[-1] for x in e.log.values() if len(x[-1]) == 3]
+    assert len(three) > 50
+    won = {k: np.mean([x[k] > 0 for x in three]) for k in ("plain", "quick", "run")}
+    assert won["quick"] > won["plain"]                         # a near target wins more often; that says nothing about the gain
+    for o in e.own.values():
+        assert (o.far > 0) == (o.exit == "run") and o.risk <= 2500.01
 
 
 def test_a_combination_needs_the_same_side_and_time(played):
@@ -475,15 +490,15 @@ def test_the_twenty_are_named_once_and_counted_anew():
     c = Combos()
     for i in range(30):
         for n in range(25):
-            c.buy(i * 100 + n, "india", "orb15", [f"x{i}"], "NIFTY", 2000.0, 10000.0)
-            c.close(i * 100 + n, 100.0 * i - 500 + n, 2000.0)
+            c.buy(str(i * 100 + n), "india", [f"orb15+x{i}"], "NIFTY", 2000.0, 10000.0)
+            c.close(str(i * 100 + n), 100.0 * i - 500 + n, 2000.0)
     c.new_day(NAMED - timedelta(days=1))
     assert not c.named
     c.new_day(NAMED)
     assert len(c.named) == 20 and all(c.since(k).trades == 0 for k in c.named)
     k = next(iter(c.named))
-    c.buy(99999, "india", "orb15", [k.split("+")[1]] if k.split("+")[0].endswith("orb15") else [k.split("|")[1].split("+")[1]], "NIFTY", 2000.0, 10000.0)
-    c.close(99999, -700.0, 2000.0)
+    c.buy("99999", "india", [k.split("|")[1]], "NIFTY", 2000.0, 10000.0)
+    c.close("99999", -700.0, 2000.0)
     assert round(c.since(k).done) == -700 and c.since(k).trades == 1
     was = dict(c.named)
     c.new_day(NAMED + timedelta(days=1))
@@ -494,8 +509,58 @@ def test_the_twenty_are_named_once_and_counted_anew():
 
 def test_the_model_learns_pairs():
     m = Model()
-    x = [0.0] * 16
+    x = [0.0] * 18
     rows = [dict(rule="orb15", group="index", side=1, ts=i * 1900.0, x=x, mates=["squeeze"] if i % 2 else ["news"], r=0.8 if i % 2 else -0.8) for i in range(400)]
     m.learn(rows, {})
     assert m.score("orb15", "index", x, ["squeeze"]) > 0.1 > m.score("orb15", "index", x, ["news"])
     assert Model.unpack(json.loads(json.dumps(m.pack()))).pack() == m.pack()
+
+
+def test_four_to_six_together_equal_a_plain_count():
+    from itertools import combinations
+
+    from league.deep import play, search
+    r = np.random.default_rng(4)
+    names = [f"i{n}" for n in range(9)]
+    rows = []
+    for n in range(500):
+        k = [names[i] for i in r.permutation(9)[:int(r.integers(4, 8))]]
+        t = n * 1500.0
+        rows.append([n, f"m{n % 7}", t, t + float(r.integers(600, 20000)), 2400.0, 12000.0, float(r.normal(0, 2000)), str(int(t // 86400)), k[0], k[1:]])
+    got = search(rows, names, [], 20)
+    assert got["full"] and set(k.count("+") + 1 for k in got["best"]) >= {4, 5}
+    for size in (4, 5, 6):
+        for c in combinations(names, size):
+            mine = [x for x in rows if x[8] in c and set(c) <= {x[8], *x[9]}]
+            if len(mine) >= 20:
+                p = play(mine)
+                assert got["best"]["+".join(sorted(c))][:3] == [round(p.done, 2), p.trades, p.won]
+            else:
+                assert "+".join(sorted(c)) not in got["best"]
+    assert "+".join(sorted(names[:6])) in search(rows, names, ["+".join(sorted(names[:6]))], 20)["best"] or not any(set(names[:6]) <= {x[8], *x[9]} for x in rows)
+
+
+def test_knowledge_survives_new_strategies():
+    from league.model import FACTS, KEYS, OWN, columns
+    m = Model()
+    x = [0.0] * len(FACTS)
+    m.learn([dict(rule=KEYS[2], group="index", side=1, ts=i * 1900.0, x=x, r=0.9) for i in range(300)], {KEYS[2]: 2500.0})
+    d = json.loads(json.dumps(m.pack()))
+    gone = [columns(KEYS, list(FACTS)).index(k) for k in (KEYS[-1], *(f"{KEYS[-1]} {o}" for o in OWN))]          # as if the last idea had not existed yet
+    keep = [i for i in range(len(d["b"])) if i not in gone]
+    d.update(rules=KEYS[:-1], a=[[d["a"][i][j] for j in keep] for i in keep], b=[d["b"][i] for i in keep])
+    n = Model.unpack(d)
+    assert abs(n.expect(KEYS[2], "index", x)[0] - m.expect(KEYS[2], "index", x)[0]) < 1e-3 and n.weight[KEYS[2]] > 1
+
+
+def test_short_and_long_candles_are_the_same_prices():
+    from league.market import Market
+    m = Market("BTC", "crypto")
+    for b in walk_prices(3, "crypto", 48000, 3.5e-4, 4):
+        m.minute(b)
+    m.ts = m.f1.live.t + 59
+    fast, slow = m.speeds[1], m.speeds[2]
+    assert fast.price == slow.price == m.price and fast.vwap == m.vwap
+    assert fast.f5.minutes == 3 and slow.f60.minutes == 120 and fast.atr < m.atr < slow.atr
+    one = [b for b in m.f1.bars if m.f10.bars[-1].t <= b.t < m.f10.bars[-1].t + 600]
+    assert max(b.h for b in one) == m.f10.bars[-1].h and abs(sum(b.v for b in one) - m.f10.bars[-1].v) < 1e-6

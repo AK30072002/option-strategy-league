@@ -12,7 +12,6 @@ DAY_LOSS = 5_000.0            # no new trade today after this loss
 OPEN = 3
 POOL = {"index": "india", "stock": "india", "mcx": "world", "crypto": "world"}
 MODEL = "model"
-EACH = "each signal"           # one trade for every signal, from which the combinations and the model are counted
 
 
 @dataclass(slots=True)
@@ -41,6 +40,8 @@ class Position:
     closing: str = ""         # it should be closed, but nobody has bought yet
     since: float = 0.0
     last: float = 0.0         # what the option could be sold for
+    exit: str = "plain"       # the way out (variants.EXITS)
+    far: float = 0.0          # distance of a stop that follows the price
 
 
 @dataclass(slots=True)

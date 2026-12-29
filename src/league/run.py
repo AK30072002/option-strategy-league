@@ -5,10 +5,12 @@ import argparse
 import gzip
 import json
 import logging
+import lzma
 import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -20,13 +22,15 @@ from . import report
 from .clock import CLOSES, IST, OPENS, at, is_open, is_open_day, ist
 from .data import Crypto, India, Refused, nearest, token
 from .engine import Engine
+from .model import KEYS
 from .news import News
 
 log = logging.getLogger("league")
 OUT = Path("out")                      # the working copy of the branch `results`
 PARTS = (clock(2, 55), clock(8, 25), clock(12, 20), clock(17, 40), clock(22, 0))      # a part ends at these times
 SAVE = 900.0                            # the report is sent this often,
-DEEP = 3600.0                          # and all that must be remembered this often, because it is large
+DEEP = 7200.0                          # and all that must be remembered this often, because it is large
+HOUR = 3600.0                          # combinations of four to six are counted this often
 
 
 def git(*a: str, cwd: Path | None = None) -> str:
@@ -40,11 +44,12 @@ def part_end(now: float) -> float:
 
 
 def load(e: Engine, out: Path) -> bool:
-    f = out / "state.json.gz"
-    if not f.exists():
-        return False
-    e.unpack(json.loads(gzip.decompress(f.read_bytes())))
-    return True
+    new, old = out / "state.json.xz", out / "state.json.gz"
+    if new.exists():
+        e.unpack(json.loads(lzma.decompress(new.read_bytes())))
+    elif old.exists():
+        e.unpack(json.loads(gzip.decompress(old.read_bytes())))
+    return new.exists() or old.exists()
 
 
 def save(e: Engine, out: Path, now: float, state: dict[str, str], last: str, running: bool = True, deep: bool = True) -> None:
@@ -52,10 +57,11 @@ def save(e: Engine, out: Path, now: float, state: dict[str, str], last: str, run
     (out / "README.md").write_text(report.front(e, now, state, last, running), encoding="utf-8")
     if not deep:
         return
-    raw = gzip.compress(json.dumps(e.pack(), separators=(",", ":"), default=lambda o: o.item()).encode(), 6, mtime=0)
+    raw = lzma.compress(json.dumps(e.pack(), separators=(",", ":"), default=lambda o: o.item()).encode(), preset=1)
     tmp = out / "state.tmp"
     tmp.write_bytes(raw)
-    tmp.replace(out / "state.json.gz")
+    tmp.replace(out / "state.json.xz")
+    (out / "state.json.gz").unlink(missing_ok=True)
 
 
 def push(out: Path, now: float, tries: int = 4) -> bool:
@@ -88,7 +94,12 @@ def close_day(e: Engine, out: Path, now: float) -> None:
     (out / "days" / f"{line['day']}.md").write_text(report.day_page(e, line), encoding="utf-8")
     f = out / "trades.csv"
     f.write_text((f.read_text(encoding="utf-8") if f.exists() else report.HEAD) + report.rows(e.trades), encoding="utf-8")
-    (out / "combinations.csv").write_text(report.combo_rows(e), encoding="utf-8")
+    (out / "strategies.csv").write_text(report.small_rows(e, "form"), encoding="utf-8")
+    (out / "combinations.csv").write_text(report.small_rows(e, "combination"), encoding="utf-8")
+    (out / "signals").mkdir(exist_ok=True)
+    (out / "signals" / f"{line['day']}.csv.gz").write_bytes(gzip.compress(report.signal_rows(e).encode(), 9, mtime=0))
+    with (out / "together.jsonl.gz").open("ab") as g:              # gzip files may simply follow each other
+        g.write(gzip.compress("".join(json.dumps(r, separators=(",", ":")) + "\n" for r in e.deeps).encode(), 9, mtime=0))
     log.info("day %s: %s signals, model %s", line["day"], line["signals"], line["model"])
     e.new_day(now)
 
@@ -102,11 +113,13 @@ class Runner:
         self.news = News({})
         self.heard: list[tuple[str, int, str]] = []
         self.lock = threading.Lock()
-        self.chains: dict[str, list[tuple[float, float, float]]] = {}
+        self.chains: dict[str, list[tuple[float, ...]]] = {}
         self.next: dict[str, float] = {}
         self.lost: dict[str, float] = {}
         self.missing: list[tuple] = []                 # markets whose history could not be read yet
         self.retry = 0.0
+        self.count: subprocess.Popen | None = None     # the search for combinations of four to six
+        self.counted = time.time() - HOUR + 600
         self.deep = time.time()
         self.stop = False
 
@@ -203,9 +216,10 @@ class Runner:
                 m.news = [*m.news[-20:], (now, tone, title)]
         for k, v in chains.items():
             old = next((x for x in v if x[0] >= now - 1000), v[-1])
-            _, call, put, a, b = v[-1]
+            _, call, put, a, b, puts, calls, end = v[-1]
             m = self.e.markets[k]
             m.walls = (call, put, a - old[3] if old[1] == call else 0.0, b - old[4] if old[2] == put else 0.0) if now - v[-1][0] < 900 else None
+            m.chain = (puts, calls, end) if now - v[-1][0] < 900 else None
 
     # -- the prices ----------------------------------------------------------------------------------------
     def look(self, now: float) -> None:
@@ -245,6 +259,7 @@ class Runner:
                 if now >= self.retry:
                     self.again(now)
                 self.look(now)
+                self.together(now)
             except Exception as x:  # noqa: BLE001 one bad moment must not end the part
                 self.e._wrong("step", x)
                 if self.e.errors["step"] > 200:
@@ -257,6 +272,29 @@ class Runner:
                 slow = 0.0
             time.sleep(max(0.05, 1.0 - (time.time() - now)))
         self.keep(time.time(), True)
+
+    def together(self, now: float) -> None:
+        """Counts the combinations of four, five and six in a second process, once an hour."""
+        a, b = Path(tempfile.gettempdir()) / "league-in.json", Path(tempfile.gettempdir()) / "league-out.json"
+        c = self.e.combos
+        if self.count is not None:
+            if self.count.poll() is None:
+                return
+            if self.count.returncode == 0 and b.exists():
+                d = json.loads(b.read_text())
+                c.deep = {f"{pool}|{k}": v for pool, x in d.items() for k, v in x["best"].items()}
+                c.full = all(x["full"] for x in d.values())
+            else:
+                self.e._wrong("combinations of four to six", RuntimeError(f"ended with {self.count.returncode}"))
+            self.count = None
+        elif now - self.counted >= HOUR:
+            self.counted, old = now, self.out / "together.jsonl.gz"
+            rows = [json.loads(x) for x in gzip.decompress(old.read_bytes()).splitlines()] if old.exists() else []
+            rows += self.e.deeps
+            must = {p: [k.split("|")[1] for k in c.named if k.startswith(p) and k.count("+") > 2] for p in ("india", "world")}
+            b.unlink(missing_ok=True)
+            a.write_text(json.dumps(dict(names=KEYS, must=must, rows={p: [r[:-1] for r in rows if r[-1] == p] for p in ("india", "world")})))
+            self.count = subprocess.Popen([sys.executable, "-m", "league.deep", str(a), str(b)])
 
     def keep(self, now: float, deep: bool = False) -> None:
         deep = deep or now - self.deep >= DEEP

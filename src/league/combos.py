@@ -1,9 +1,9 @@
-"""Combinations: every pair and every triple of strategies, each with its own paper money (₹50,000 for India, ₹50,000 for commodities and crypto).
+"""Combinations of two to six strategies (four to six are counted in deep.py) and the strategies in all their forms, each with its own paper money (₹50,000 for India, ₹50,000 for commodities and crypto).
 
 A combination gives a signal when all its strategies want the same side of the same market within 15 minutes. The last one to speak gives the entry,
 the stop and the target. The trade is a real option of that moment, bought at the asking price and sold at the bid, with all charges.
 
-There are tens of thousands of combinations. Some of them will look wonderful by luck alone, so two things are written down before the first of them trades:
+There are millions of combinations. Some of them will look wonderful by luck alone, so two things are written down before the first of them trades:
 - A result counts as more than luck only if it is further from zero than the best of so many worthless combinations would be (`hurdle`).
 - On the evening of 12 January the best twenty are named. From then on they are counted anew, on days that had no part in choosing them."""
 from __future__ import annotations
@@ -64,61 +64,79 @@ def hurdle(n: int) -> float:
 
 
 class Combos:
+    """All small accounts: pairs and triples of ideas ("a+b"), and the strategies in all their forms ("a~fast~quick")."""
+
     def __init__(self) -> None:
         self.purses: dict[str, Purse] = {}                 # "india|a+b"
-        self.holders: dict[int, list[str]] = {}             # signal -> purses that hold its trade
+        self.holders: dict[str, list[str]] = {}             # trade -> purses that hold it
+        self.deep: dict[str, list[float]] = {}               # four to six together: result, trades, won, sum of r, sum of squares
+        self.seen: dict[str, int] = {}                       # how many of each size have traded often enough to be counted
+        self.full = True
         self.today: dict[str, list[float]] = {}             # result and trades of today
         self.named: dict[str, list[float]] = {}             # the twenty of 12 January: result, trades, won, sum of r, sum of squares at that moment
 
-    def buy(self, signal: int, pool: str, rule: str, mates: list[str], market: str, risk: float, paid: float) -> int:
+    def buy(self, trade: str, pool: str, keys: list[str], market: str, risk: float, paid: float) -> int:
         got = []
-        for k in names(rule, mates):
+        for k in keys:
             k = f"{pool}|{k}"
             p = self.purses.get(k)
             if p is None:
                 p = self.purses[k] = Purse()
             if p.may(market, risk, paid):
-                p.open.append([signal, market, round(risk, 2), round(paid, 2)])
+                p.open.append([trade, market, round(risk, 2), round(paid, 2)])
                 got.append(k)
         if got:
-            self.holders[signal] = got
+            self.holders[trade] = got
         return len(got)
 
-    def close(self, signal: int, net: float, risk: float) -> None:
-        for k in self.holders.pop(signal, ()):
-            self.purses[k].close(signal, net, net / risk)
+    def close(self, trade: str, net: float, risk: float) -> None:
+        for k in self.holders.pop(trade, ()):
+            self.purses[k].close(trade, net, net / risk)
             t = self.today.setdefault(k, [0.0, 0])
             t[0], t[1] = t[0] + net, t[1] + 1
 
     def new_day(self, day: date) -> None:
         """`day` is the day that ends now."""
         if day >= NAMED and not self.named:
-            self.named = {k: [p.done, p.trades, p.won, p.r, p.rr] for k, p in self.best(20)}
+            for kind in ("form", "combination"):
+                self.named |= {k: [p.done, p.trades, p.won, p.r, p.rr] for k, p in self.best(20, kind)}
         for p in self.purses.values():
             p.day = 0.0
         self.today = {}
 
-    def best(self, n: int, size: int = 0, least: int = LEAST) -> list[tuple[str, Purse]]:
-        x = [(k, p) for k, p in self.purses.items() if p.trades >= least and (not size or k.count("+") == size - 1)]
+    def every(self, kind: str | int = ""):
+        """All results: of one size of combination (2 to 6), of the "form"s of single strategies, of every "combination", or all."""
+        for k, p in self.purses.items():
+            size = k.count("+") + 1
+            if not kind or kind == size > 1 or (kind == "form" and size == 1) or (kind == "combination" and size > 1):
+                yield k, p
+        for k, x in self.deep.items():
+            if not kind or kind == "combination" or kind == k.count("+") + 1:
+                yield k, Purse(*x)
+
+    def best(self, n: int, kind: str | int = "", least: int = LEAST) -> list[tuple[str, Purse]]:
+        x = [(k, p) for k, p in self.every(kind) if p.trades >= least]
         return sorted(x, key=lambda kp: (-round(kp[1].sure, 6), kp[0]))[:n]
 
-    def count(self, size: int = 0, least: int = 1) -> int:
-        return sum(p.trades >= least and (not size or k.count("+") == size - 1) for k, p in self.purses.items())
+    def count(self, kind: str | int = "", least: int = 1) -> int:
+        return sum(p.trades >= least for _, p in self.every(kind))
 
     def since(self, k: str) -> Purse:
-        """The result of a named combination after it was named."""
-        p, x = self.purses[k], self.named[k]
+        """The result of a named one after it was named."""
+        p, x = self.purses.get(k) or Purse(*self.deep.get(k, self.named[k])), self.named[k]
         return Purse(p.done - x[0], p.trades - int(x[1]), p.won - int(x[2]), p.r - x[3], p.rr - x[4])
 
     def pack(self) -> dict:
-        return dict(purses={k: [round(p.done, 2), p.trades, p.won, round(p.r, 4), round(p.rr, 4), round(p.day, 2), p.open] for k, p in self.purses.items()}, today=self.today, named=self.named)
+        return dict(purses={k: [round(p.done, 2), p.trades, p.won, round(p.r, 4), round(p.rr, 4), round(p.day, 2), p.open] for k, p in self.purses.items()}, today=self.today, named=self.named, deep=self.deep, seen=self.seen, full=self.full)
 
     @classmethod
     def unpack(cls, d: dict) -> "Combos":
         c = cls()
         c.purses = {k: Purse(*v) for k, v in d["purses"].items()}
+        c.deep, c.seen, c.full = d.get("deep", {}), d.get("seen", {}), d.get("full", True)
         for k, p in c.purses.items():
             for x in p.open:
+                x[0] = str(x[0])
                 c.holders.setdefault(x[0], []).append(k)
         c.today, c.named = d["today"], d["named"]
         return c

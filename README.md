@@ -1,6 +1,6 @@
 # Option strategy league
 
-Sixty-four option strategies, and every pair and triple of them (43,680 combinations), compete for one month on **live prices with paper money**. A learning model watches all of them, learns after each day which one earns in which situation, and trades its own account with that.
+1,326 option strategies made from 77 ideas, and combinations of two to six of them (258 million are possible), compete for one month on **live prices with paper money**. A learning model watches all of them, learns after each day which one earns in which situation, and trades its own account with that.
 
 **Results: branch [results](../../tree/results)** (new every 15 minutes, one page for each day).
 
@@ -12,9 +12,9 @@ Sixty-four option strategies, and every pair and triple of them (43,680 combinat
 
 | Account | Money | Markets |
 |---|---:|---|
-| each strategy, India | ₹50,000 | NIFTY, Bank NIFTY, NIFTY Financial Services, NIFTY Midcap Select, SENSEX, and every stock with options on the NSE |
-| each strategy, world | ₹50,000 | crude oil, natural gas, gold and silver (MCX), Bitcoin and Ethereum (Delta Exchange India) |
-| each pair and triple of strategies | ₹50,000 and ₹50,000 | the same two groups |
+| each of the 1,326 strategies, India | ₹50,000 | NIFTY, Bank NIFTY, NIFTY Financial Services, NIFTY Midcap Select, SENSEX, and every stock with options on the NSE |
+| each of the 1,326 strategies, world | ₹50,000 | crude oil, natural gas, gold and silver (MCX), Bitcoin and Ethereum (Delta Exchange India) |
+| each combination of two to six | ₹50,000 and ₹50,000 | the same two groups |
 | the model | ₹50,000 | all of them |
 
 At most ₹2,500 planned loss in one trade, three trades at a time, no new trades after −₹5,000 in a day. Indian trades are closed the same day. A trade buys at the asking price and sells at the bid, as deep as the order book is, and pays all charges.
@@ -27,14 +27,26 @@ At most ₹2,500 planned loss in one trade, three trades at a time, no new trade
 4. **At midnight the model learns.** Reward: the result of each signal after costs. It adjusts a table of expectations (strategy × situation), what each pair of strategies earns beyond that, and a weight for each strategy. Same results in, same weights out.
 5. **The next day it chooses:** a signal is bought only if the model expects a gain after costs in this situation. Until it has seen 600 finished signals it follows only what at least two strategies say within 15 minutes, with half the risk.
 
-## Combinations
+## From 77 ideas to 1,326 strategies
 
-A pair or a triple buys when all its strategies want the same side of the same market within 15 minutes. The last one to speak gives entry, stop and target.
+There are not a thousand different ideas on social media: the same few dozen come back with other settings. So the settings are tried in an orderly way. Each idea runs
 
-Among so many combinations some look wonderful by luck alone. A study of trading signals found that combining several picked signals misleads almost as much as picking the best of a far larger number of single ones ([Novy-Marx, 2015](https://www.nber.org/papers/w21329.pdf)). So two things were fixed before the first combination traded:
+- with three **speeds**: candles of 5, 15 and 60 minutes, short ones (3, 10, 30) or long ones (10, 30, 120),
+- with three **ways out**: its own target; a near target, which wins often but little; or no target and a stop that follows the price,
+- **with and without confirmation**: at least two of larger trend, high volume, and orders on the same side.
 
-- A result counts as more than luck only if it is clearer than the best of so many worthless combinations would be.
-- On the evening of 12 January the best twenty are named. From then on they are counted anew, on days that had no part in choosing them. That is the real test.
+Six ideas depend on the clock or on orders, not on candles. They have one speed.
+
+## Combinations of two to six
+
+A combination buys when all its ideas want the same side of the same market within 15 minutes, with usual candles. The last one to speak gives entry, stop and target. Pairs and triples are followed live. Combinations of four, five and six are counted every hour from the list of signals, if they have traded at least 20 times. One that was never seen, or only a few times, proves nothing.
+
+## Luck
+
+Among so many, some look wonderful by luck alone. A study of trading signals found that combining several picked signals misleads almost as much as picking the best of a far larger number of single ones ([Novy-Marx, 2015](https://www.nber.org/papers/w21329.pdf)). So two things are fixed:
+
+- A result counts as more than luck only if it is clearer than the best of so many worthless strategies would be.
+- On the evening of 12 January the best twenty strategies and the best twenty combinations are named. From then on they are counted anew, on days that had no part in choosing them. That is the real test.
 
 A coin flip runs along as a yardstick. A strategy that is not clearly better than the coin has shown nothing.
 

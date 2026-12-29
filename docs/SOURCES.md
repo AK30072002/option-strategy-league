@@ -1,10 +1,10 @@
 # The strategies and where the ideas come from
 
-The ideas come from public pages, videos and social media. The exact rules are our own reading of them, written in [strategies.py](../src/league/strategies.py). The first 32 were fixed on 29 December 2026 before the first trade, the second 32 later on the same evening. All stay the same all month. What a page promises about its own idea ("60% success", for example) is not taken over: the month will show it.
+The ideas come from public pages, videos and social media. The exact rules are our own reading of them, written in [strategies.py](../src/league/strategies.py). The first 32 were fixed on 29 December 2026 before the first trade, the others later on the same evening. All stay the same all month. What a page promises about its own idea ("60% success", for example) is not taken over: the month will show it.
 
 Every trade buys a call or a put. The stop and the target are prices of the market, not of the option. The stop is kept between 0.8 and 5 usual 5-minute candles. Indian trades are closed the same day.
 
-Every pair and every triple of these strategies runs as well. The rules are in [combos.py](../src/league/combos.py).
+Each idea runs in up to 18 forms: usual, short and long candles, three ways out, with and without confirmation ([variants.py](../src/league/variants.py)). Combinations of two to six ideas run as well ([combos.py](../src/league/combos.py), [deep.py](../src/league/deep.py)).
 
 ## 1. Opening range breakout, 15 minutes
 
@@ -454,7 +454,98 @@ After fifty minutes on one side price goes through the average price of the day 
 - Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
 - Idea from: [Bank Nifty intraday setup](https://bankniftyoptions.com/artigos/banknifty-intraday-setup)
 
-## 65. Coin flip (yardstick, not an idea)
+## 65. Box theory
+
+Yesterday's high and low are a box: buy where price turns near the bottom, sell where it turns near the top, nothing in the middle.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by the.rumers: [box theory, watched](https://www.instagram.com/reel/DWDUW26DYbZ/)
+
+## 66. Half of yesterday's candle
+
+Price takes out yesterday's high or low, stays back inside for three candles, and goes to the middle of yesterday's range.
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by decodingnq: [half of the daily candle](https://www.instagram.com/reel/DgNKirXPQwD/)
+
+## 67. Busiest price of the last move
+
+Volume by price over the last strong move; price comes back to the busiest price of that move and turns.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by keshav_trades: [volume profile over the last move, watched](https://www.instagram.com/reel/DdjiFRLzTgs/)
+
+## 68. Pivot break on the right side of the average
+
+Above the day's average price only up, below only down; enter when price crosses the next pivot, target the pivot after that.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by wisestockresearch: [average price and pivots](https://www.instagram.com/reel/DXYtuk1ki4C/)
+
+## 69. Market breadth, then breakout
+
+Most stocks go the same way, this one is already one to four percent up (or down), and it leaves its first 15 minutes.
+
+- Markets: stocks. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by learningstock__: [breadth, active stocks, breakout](https://www.instagram.com/reel/DgaB7EITVc6/)
+
+## 70. Rest on the 9 and 21 averages
+
+Price rests for at least three small candles on the right side of both averages, then leaves the rest.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by tradexpavan: [rest on two averages](https://www.instagram.com/reel/DfRpzxbI7sF/)
+
+## 71. First candle with a gap
+
+Price leaves the first 5-minute candle with a gap between three candles, returns into the gap, and a candle swallows the one before. Target three stops.
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by tradinggaintg: [first candle rule](https://www.instagram.com/reel/DgkQpd7B_O7/)
+
+## 72. Yesterday's lower high
+
+Yesterday's high was below the high of the day before: price often visits yesterday's low (and the other way round).
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by mohitlamba._: [situations after Tom Hougaard](https://www.instagram.com/reel/DSkhuEIjKPq/)
+
+## 73. Heavier side of the option chain
+
+Open puts at the price and three strikes above against open calls at the price and three strikes below: the trade goes with those who sold more. Not on the day the options end.
+
+- Markets: indices, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by mohitlamba._: [option chain close to the price](https://www.instagram.com/reel/DSaAkECjPxh/)
+
+## 74. Averages, ADX, RSI and volume together
+
+The 9 average is beyond the 21 average, the ADX is above 25, the RSI beyond 55 (or below 45) and volume is high, for the first time.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 120 minutes apart.
+- Idea from: Instagram reel by pankaj.kumar0001: [averages, ADX, RSI, volume](https://www.instagram.com/reel/DYMwwVqjuSB/)
+
+## 75. Daily candle: sweep, shift, gap
+
+Price takes out yesterday's high or low, turns with a strong move that leaves a gap, and returns into that gap.
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by 1minscalping: [daily candle, sweep, shift, gap](https://www.instagram.com/reel/DYuLAARy-60/)
+
+## 76. Supertrend touch with the 200 average
+
+Price is on the right side of the 200 average, comes back to the supertrend line and turns there.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by prajwaltrades01: [supertrend and 200 average, watched](https://www.instagram.com/reel/DWIwoufkey4/)
+
+## 77. Break of structure, then return
+
+Price closed beyond the last high (or low) in a trend; do not follow the break, wait for the return to that level.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by wong.wft: [break of structure and return](https://www.instagram.com/reel/Deo-uhczkrF/)
+
+## 78. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 
