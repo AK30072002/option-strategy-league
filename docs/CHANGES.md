@@ -16,14 +16,16 @@ The first full day had 36,540 signals. Together with two smaller live tests and 
 
 ### The exam before it was switched on
 
-The settings of the improved model were chosen on three old periods and then tried once on a fourth that had not been used. Sum of the results in units of the planned loss (about ₹2,400):
+The settings of the improved model were chosen on three old periods and then tried once on a fourth that had not been used. Result of the ₹50,000 accounts, run through the whole program:
 
 | Period | First model | Improved model |
 |---|---:|---:|
-| September to November 2019 | −24 | +20 |
-| September to November 2021 | +40 | +12 |
-| August to October 2022 | −17 | +3 |
-| **March to May 2022, not used for choosing** | **−2** | **+46** |
+| September to November 2019 | −₹31,338 | +₹24,289 |
+| September to November 2021 | +₹81,986 | +₹24,796 |
+| August to October 2022 | −₹47,877 | +₹18,715 |
+| **March to May 2022, not used for choosing** | **+₹42,781** | **+₹87,018** |
+
+The improved model made fewer trades (946 against 1,395) and won only 39 to 44 of 100. It is ahead because its winners are larger than its losers and its costs are lower.
 
 This is a good sign, not a proof. Old periods have calculated option prices and only eight markets. Only the live month counts.
 
