@@ -15,7 +15,8 @@
 | each of the 1,326 strategies, India | ₹50,000 | NIFTY, Bank NIFTY, NIFTY Financial Services, NIFTY Midcap Select, SENSEX, and every stock with options on the NSE |
 | each of the 1,326 strategies, world | ₹50,000 | crude oil, natural gas, gold and silver (MCX), Bitcoin and Ethereum (Delta Exchange India) |
 | each combination of two to six | ₹50,000 and ₹50,000 | the same two groups |
-| the model | ₹50,000 | all of them |
+| the improved model, since 31 December | ₹50,000 | all of them, without Bitcoin and Ethereum |
+| the first model, unchanged for comparison | ₹50,000 | all of them |
 
 At most ₹2,500 planned loss in one trade, three trades at a time, no new trades after −₹5,000 in a day. Indian trades are closed the same day. A trade buys at the asking price and sells at the bid, as deep as the order book is, and pays all charges.
 
@@ -25,7 +26,7 @@ At most ₹2,500 planned loss in one trade, three trades at a time, no new trade
 2. **All strategies look at the live candle,** the one that is still forming, and never at the future (there is a test for that).
 3. **Every signal gets its own paper trade** in a real option of that moment, also when the account of its strategy had no room for it.
 4. **At midnight the model learns.** Reward: the result of each signal after costs. It adjusts a table of expectations (strategy × situation), what each pair of strategies earns beyond that, and a weight for each strategy. Same results in, same weights out.
-5. **The next day it chooses:** a signal is bought only if the model expects a gain after costs in this situation. Until it has seen 600 finished signals it follows only what at least two strategies say within 15 minutes, with half the risk.
+5. **The next day it chooses:** a signal is bought only if the model expects a gain after costs in this situation. Until the improved model has seen five days it follows only what at least two strategies say within 15 minutes, with half the risk.
 
 ## From 77 ideas to 1,326 strategies
 
@@ -48,11 +49,13 @@ Among so many, some look wonderful by luck alone. A study of trading signals fou
 - A result counts as more than luck only if it is clearer than the best of so many worthless strategies would be.
 - On the evening of 12 January the best twenty strategies and the best twenty combinations are named. From then on they are counted anew, on days that had no part in choosing them. That is the real test.
 
+Since 31 December a learning model with better settings trades beside the first one. It passed an exam on old prices that had not been used for choosing the settings. Only the live month shows whether it is really better.
+
 A coin flip runs along as a yardstick. A strategy that is not clearly better than the coin has shown nothing.
 
 ## Limits
 
-- The rules and settings stay as they were on 29 December 2026 for the whole month. Only faults are repaired.
+- The rules of the strategies stay as they were on 29 December 2026. What was repaired or added since, and why, stands in [docs/CHANGES.md](docs/CHANGES.md).
 - Prices are asked for every five seconds. This is not high-frequency trading.
 - For Indian markets the split into buyers and sellers in a hurry is an estimate from the last price and the order book. For crypto it is measured.
 - Paper trades do not move the market, and real orders can be filled worse.

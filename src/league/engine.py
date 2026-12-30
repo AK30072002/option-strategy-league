@@ -9,11 +9,11 @@ from datetime import date
 
 import numpy as np
 
-from .accounts import CAPITAL, MODEL, POOL, RISK, Account, Position, Trade, opened, pack, selling, unpack
+from .accounts import BETTER, CAPITAL, MODEL, MODELS, POOL, RISK, Account, Position, Trade, opened, pack, selling, unpack
 from .clock import close_all, is_open, ist, may_enter
 from .combos import WINDOW, Combos, names
 from .market import Bar, Market
-from .model import BAR, FACTS, Model, label, situation
+from .model import BAR, DAY, FACTS, Model, label, situation
 from .options import Choice, Contract, Quote, charge, choose
 from .strategies import RULES, Around, Signal
 from .variants import EXITS, QUICK, Own, confirmed, forms, own_id
@@ -21,6 +21,8 @@ from .variants import EXITS, QUICK, Own, confirmed, forms, own_id
 log = logging.getLogger("league")
 # What a trade costs there and back, in points of the market and as a share of its price, until the first real quotes of that market are known.
 ASK = {g: [(k, r, n, f"{k}@{n}" if n else k) for k, r in RULES.items() if g in r.groups for n in range(r.speeds)] for g in POOL}
+DEAR = 0.20                       # since 31 December 2026: nobody but the first model buys when the costs eat more than this part of the stop
+AGAIN = 7 * 3600.0                # and in markets that are open all day long a strategy may speak again after seven hours, not only the next day
 PACE = (1.0, 0.6, 2.0)            # how much longer or shorter a trade may last with short and long candles
 COSTS = {"index": 0.0003, "stock": 0.0014, "mcx": 0.0010, "crypto": 0.0008}
 
@@ -53,13 +55,15 @@ class Engine:
         self.markets: dict[str, Market] = {}
         self.of: dict[str, object] = {}                      # market -> its source
         self.accounts = {(k, p): Account(k, p) for k, r in RULES.items() for p in ("india", "world") if any(POOL[g] == p for g in r.groups)}
-        self.accounts[MODEL, "all"] = Account(MODEL, "all")
+        for who in MODELS:
+            self.accounts[who, "all"] = Account(who, "all")
         self.own: dict[str, Own] = {}                        # the trades of the signals themselves, three for each: one for every way out
         self.combos = Combos()
         self.ways: dict[int, dict[str, float]] = {}          # signal -> results of its trades in units of the planned loss
         self.log: dict[int, list] = {}                       # signal -> its line in the list of the day, with the three results in rupees
         self.deeps: list[list] = []                          # signals of today with at least three others: the material for combinations of four to six
-        self.model = Model()
+        self.model = Model()                                 # the first one, unchanged, to compare
+        self.better = Model(DAY)
         self.following: list[Followed] = []
         self.finished: list[Followed] = []                   # of today
         self.trades: list[Trade] = []                        # of today; older ones are in the files of their day
@@ -133,7 +137,8 @@ class Engine:
             if not ready[speed] or self.errors[k] > 50:
                 continue
             v, had = m.speeds[speed], self.fired.get((key, m.key), ())
-            if had and (now - had[-1] < r.rest * 60 * PACE[speed] or sum(t >= m.day.open_at for t in had) >= r.a_day):
+            since = m.day.open_at if POOL[m.group] == "india" else max(m.day.open_at, now - AGAIN)
+            if had and (now - had[-1] < r.rest * 60 * PACE[speed] or sum(t >= since for t in had) >= r.a_day):
                 continue
             try:
                 s = r.look(v, a)
@@ -308,11 +313,12 @@ class Engine:
             c, price, fee = got.contract, self.markets[f.market].price, charge(got.contract, got.pay, got.lots, self.markets[f.market].price, True)
             paid, sure, real = got.pay * c.worth * got.lots + fee, confirmed(f.x), not RULES[f.rule].control
             self.log[f.id] = [f.id, f.rule, f.speed, sure, f.market, f.side, c.symbol, got.lots, round(now), got.pay, round(got.loss, 2), f.mates, {}]
+            dear = got.points > DEAR * f.stop                 # still followed to its end, so that it can be checked whether this is right
             for x in EXITS if real else EXITS[:1]:
                 o = Own(own_id(f.id, x), x, f.market, f.group, f.side, c, got.lots, got.pay, paid, fee, got.loss, price, price - f.side * f.stop, price + f.side * (QUICK * f.stop if x == "quick" else f.target),
                         f.stop if x == "run" else 0.0, f.until, now, last=got.pay)
                 self.own[o.id] = o
-                if real:
+                if real and not dear:
                     keys = forms(f.rule, f.speed, x, sure)
                     if x == "plain" and f.mates and not f.speed:
                         keys += names(f.rule, f.mates)
@@ -327,34 +333,39 @@ class Engine:
             else:
                 want.setdefault((f.rule, POOL[f.group]), []).append((f, s))
         jobs = [(a, f, s, None) for a, x in want.items() for f, s in x[:3]]
-        jobs += [((MODEL, "all"), f, s, g) for f, s, g in self._choose(now, signals)]
+        jobs += [((who, "all"), f, s, g) for who in MODELS for f, s, g in self._choose(now, signals, who)]
         for who, f, s, guess in jobs:
             a = self.accounts[who]
             if a.why_not(f.market):
                 continue
-            got = pick(f, a.cash, a.room() if guess is None or self.model.ready else a.room() / 2)
+            brain = self.better if a.who == BETTER else self.model
+            got = pick(f, a.cash, a.room() if guess is None or brain.ready else a.room() / 2)
+            if not isinstance(got, str) and a.who != MODEL and got.points > DEAR * f.stop:
+                got = "the costs would eat more than a fifth of the stop"
             if isinstance(got, str):
                 self.said[got] += 1
             else:
                 buy(a, f, s, got, guess)
-                if guess is not None and self.model.ready:
+                if a.who == MODEL and self.model.ready:
                     p = a.open[-1]
                     p.exit = self.model.way_out(f.rule)
                     p.far = f.stop if p.exit == "run" else 0.0
                     p.target = p.spot + p.side * QUICK * f.stop if p.exit == "quick" else p.target
 
-    def _choose(self, now: float, signals: list[tuple[Followed, Signal]]) -> list[tuple[Followed, Signal, float]]:
-        """The model's own pick. Until it has learned enough it follows only what several strategies say at the same time, with half the risk."""
-        a, out = self.accounts[MODEL, "all"], []
+    def _choose(self, now: float, signals: list[tuple[Followed, Signal]], who: str) -> list[tuple[Followed, Signal, float]]:
+        """A model's own pick. Until it has learned enough it follows only what several strategies say at the same time, with half the risk.
+        The improved one takes only signals of long candles with small costs, and leaves Bitcoin and Ethereum alone."""
+        a, out, new = self.accounts[who, "all"], [], who == BETTER
+        brain = self.better if new else self.model
         for f, s in signals:
-            if RULES[f.rule].control or a.why_not(f.market):
+            if RULES[f.rule].control or a.why_not(f.market) or (new and (f.speed != 2 or f.group == "crypto" or f.points > DEAR * f.stop)):
                 continue
-            if self.model.ready:
-                e = self.model.score(f.rule, f.group, f.x, f.mates)
+            if brain.ready:
+                e = brain.score(f.rule, f.group, f.x, f.mates)
                 if e >= BAR:
                     out.append((f, s, e))
             else:
-                if f.mates and not f.speed and f.points / f.stop < 0.35:
+                if f.mates and (new or not f.speed) and f.points / f.stop < 0.35:
                     out.append((f, s, 0.0))
         best: dict[str, tuple[Followed, Signal, float]] = {}
         for x in sorted(out, key=lambda x: (-round(x[2], 6), x[0].id)):
@@ -366,7 +377,7 @@ class Engine:
         """Results of the day; then the model learns from them. Where an account really held the option, its result counts, not the estimate."""
         money: dict[str, float] = {}
         for t in self.trades:
-            if t.who != MODEL:
+            if t.who not in MODELS:
                 money[t.who] = money.get(t.who, 0.0) + t.net
         rows = [dict(rule=f.rule, group=f.group, side=f.side, ts=f.ts, x=f.x, mates=f.mates, speed=f.speed, ways=self.ways.get(f.id), r=max(-1.5, min(3.0, self.ways.get(f.id, {}).get("plain", f.r)))) for f in self.finished]
         for f, r in ((f, r) for f, r in zip(self.finished, rows) if not f.speed):
@@ -374,8 +385,9 @@ class Engine:
                 box[0], box[1], box[2] = box[0] + 1, box[1] + r["r"], box[2] + int(r["r"] > 0)
         before = dict(self.model.weight)
         self.model.learn(rows, money)
-        mine = [t for t in self.trades if t.who == MODEL]
-        line = dict(day=str(self.day), signals=len(rows), trades=len(self.trades) - len(mine), money={k: round(v, 2) for k, v in money.items()}, model=round(sum(t.net for t in mine), 2), model_trades=len(mine),
+        self.better.learn(rows, money)
+        mine, new = [t for t in self.trades if t.who == MODEL], [t for t in self.trades if t.who == BETTER]
+        line = dict(day=str(self.day), signals=len(rows), trades=len(self.trades) - len(mine) - len(new), better=round(sum(t.net for t in new), 2), better_trades=len(new), better_value=round(self.accounts[BETTER, "all"].value, 2), money={k: round(v, 2) for k, v in money.items()}, model=round(sum(t.net for t in mine), 2), model_trades=len(mine),
                     value=round(self.accounts[MODEL, "all"].value, 2), weight={k: round(v, 3) for k, v in self.model.weight.items()}, before={k: round(v, 3) for k, v in before.items()})
         self.history.append(line)
         return line
@@ -396,7 +408,7 @@ class Engine:
 
     # -- remembering ------------------------------------------------------------------------------------------------
     def pack(self) -> dict:
-        return dict(version=3, day=str(self.day), began=self.began, next=self.next, accounts=[pack(a) for a in self.accounts.values()], model=self.model.pack(), own=[asdict(o) for o in self.own.values()], combos=self.combos.pack(), ways=[[k, v] for k, v in self.ways.items()],
+        return dict(version=4, day=str(self.day), began=self.began, next=self.next, accounts=[pack(a) for a in self.accounts.values()], model=self.model.pack(), better=self.better.pack(), own=[asdict(o) for o in self.own.values()], combos=self.combos.pack(), ways=[[k, v] for k, v in self.ways.items()],
                     log=list(self.log.values()), deeps=self.deeps,
                     following=[asdict(f) for f in self.following], finished=[asdict(f) for f in self.finished], trades=[asdict(t) for t in self.trades], points=self.points,
                     fired=[[*k, v] for k, v in self.fired.items()], history=self.history, table=self.table, total=self.total, said=dict(self.said))
@@ -408,6 +420,7 @@ class Engine:
             if (a.who, a.pool) in self.accounts:
                 self.accounts[a.who, a.pool] = a
         self.model = Model.unpack(d["model"])
+        self.better = Model.unpack(d["better"]) if "better" in d else self.model.calmer(DAY)
         if d["version"] > 1:
             self.combos = Combos.unpack(d["combos"])
         if d["version"] == 2:                                # until 29 December 2026, 10 PM: one way out for each signal

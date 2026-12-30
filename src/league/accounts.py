@@ -12,6 +12,8 @@ DAY_LOSS = 5_000.0            # no new trade today after this loss
 OPEN = 3
 POOL = {"index": "india", "stock": "india", "mcx": "world", "crypto": "world"}
 MODEL = "model"
+BETTER = "model 2"             # the improved model, from 31 December 2026. The first one goes on unchanged beside it
+MODELS = (MODEL, BETTER)
 
 
 @dataclass(slots=True)

@@ -8,7 +8,7 @@ import pytest
 from sim import Sim
 
 from league import data, report
-from league.accounts import CAPITAL, MODEL, Account, opened, selling
+from league.accounts import CAPITAL, MODEL, MODELS, Account, opened, selling
 from league.clock import IST, at, close_all, is_open, may_enter, new_york, session
 from league.engine import Engine
 from league.market import Bar, Frame, Market, volume_by_price
@@ -193,7 +193,7 @@ def test_money_is_never_lost_or_made_from_nothing(played):
         assert t.net >= -(t.pay * 1e9)
     assert not any(t.group in ("index", "stock") and t.ts_out > ts(DAY, 15, 25) for t in e.trades)              # nothing overnight
     assert not any(p.group in ("index", "stock") for a in e.accounts.values() for p in a.open)
-    assert all((t.pool == "india") == (t.group in ("index", "stock")) for t in e.trades if t.who != MODEL)
+    assert all((t.pool == "india") == (t.group in ("index", "stock")) for t in e.trades if t.who not in MODELS)
 
 
 def test_no_buyer():
@@ -314,8 +314,8 @@ def test_the_end_of_a_day(played, tmp_path):
     assert csv.count("\n") == n + 1 and "Weight before" in page and e.model.weight != before and e.model.days == 1 and e.model.seen > 50
     assert not e.trades and not e.finished and all(a.day == 0 for a in e.accounts.values()) and e.day == DAY + timedelta(days=1)
     front = report.front(e, sim.now, {"India": "ok"}, "29 Jan 2027")
-    assert "Day by day" in front and "The model's account" in front and "Coin flip" in front and "None" not in front
-    assert e.history[-1]["money"] and sum(e.history[-1]["money"].values()) == pytest.approx(sum(a.done for a in e.accounts.values() if a.who != MODEL), abs=0.5)
+    assert "Day by day" in front and "The improved model, since" in front and "The first model" in front and "Coin flip" in front and "None" not in front
+    assert e.history[-1]["money"] and sum(e.history[-1]["money"].values()) == pytest.approx(sum(a.done for a in e.accounts.values() if a.who not in MODELS), abs=0.5)
 
 
 # -- the data flow ----------------------------------------------------------------------------------------------------------------
@@ -564,3 +564,55 @@ def test_short_and_long_candles_are_the_same_prices():
     assert fast.f5.minutes == 3 and slow.f60.minutes == 120 and fast.atr < m.atr < slow.atr
     one = [b for b in m.f1.bars if m.f10.bars[-1].t <= b.t < m.f10.bars[-1].t + 600]
     assert max(b.h for b in one) == m.f10.bars[-1].h and abs(sum(b.v for b in one) - m.f10.bars[-1].v) < 1e-6
+
+
+def test_the_improved_model_stands_beside_the_first(played):
+    from league.accounts import BETTER, MODEL
+    from league.engine import DEAR
+    e = played[-1]
+    signals = {f.id: f for f in (*e.finished, *e.following)}
+    a = e.accounts[BETTER, "all"]
+    took = [t for t in e.trades if t.who == BETTER] + a.open
+    for t in took:
+        f = signals.get(t.signal)
+        assert t.group != "crypto" and (f is None or f.speed == 2) and t.risk <= 1250.01          # half size until it has seen five days
+    assert (MODEL, "all") in e.accounts and e.better.cap and not e.model.cap
+    for t in e.combos.holders:                                                                    # nobody holds a trade whose costs are too large
+        o = e.own[t]
+        q = [x for x in e.log.values() if x[0] == int(t.rstrip("qr"))]
+        assert q and o.risk > 0
+    assert DEAR == 0.20
+
+
+def test_one_day_cannot_dominate_the_improved_model():
+    from league.model import DAY, FACTS, KEYS
+    x = [0.0] * len(FACTS)
+    x[10] = 1.0                                                                                   # "market with it"
+    fall = [dict(rule=KEYS[i % len(KEYS)], group="stock", side=-1, ts=i * 1900.0, x=x, r=1.5) for i in range(12000)]
+    usual = [dict(rule=KEYS[i % len(KEYS)], group="stock", side=1 if i % 2 else -1, ts=i * 1900.0, x=x, r=-0.4) for i in range(1000)]
+    first, new = Model(), Model(DAY)
+    for m in (first, new):
+        m.learn(fall, {})
+        for _ in range(4):
+            m.learn(usual, {})
+    assert first.ready and new.ready
+    assert first.expect(KEYS[0], "stock", x)[0] > 0.5 > 0.1 > new.expect(KEYS[0], "stock", x)[0]
+    calm = first.calmer(DAY)
+    assert calm.cap == DAY and calm.days == first.days and abs(calm.a[0, 0] - 12 - DAY) < 1e-6
+    assert Model.unpack(json.loads(json.dumps(new.pack()))).cap == DAY
+
+
+def test_in_markets_open_all_day_a_strategy_speaks_again_in_the_evening():
+    from league.engine import AGAIN
+    sim, bars = world()
+    e = begin(sim, bars, ts(DAY, 5, 30))
+    seen = []
+    keep = e._ask
+    e._ask = lambda m, now: seen.append((m.key, now)) or keep(m, now)
+    m = e.markets["BTC"]
+    now = ts(DAY, 20, 0)
+    r = next(r for r in RULES.values() if "crypto" in r.groups and r.a_day == 2 and not r.control)
+    for old, may in ((6 * 3600, False), (AGAIN + 60, True)):
+        e.fired[r.key, "BTC"] = [now - old - 60, now - old]
+        since = max(m.day.open_at, now - AGAIN)
+        assert (sum(t >= since for t in e.fired[r.key, "BTC"]) < r.a_day) is may

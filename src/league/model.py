@@ -26,6 +26,8 @@ FORGET = 0.97                 # yesterday counts a little more than the day befo
 LEARNED = 600                 # finished signals before it trades on its own judgement
 CAREFUL = 0.6                 # how much a doubtful expectation is lowered
 PAIR = 40.0                   # as if a pair of strategies had been seen so often with nothing special about it
+DAY = 500.0                   # the improved model: one day never counts more than so many separate signals, however many there were
+DAYS = 5                      # and it wants to have seen so many days
 BAR = 0.08                    # it follows a signal only if it expects at least this much of the risk after costs
 
 
@@ -70,7 +72,10 @@ def features(rule: str, group: str, x: list[float]) -> np.ndarray:
 
 
 class Model:
-    def __init__(self) -> None:
+    """With a `cap` one day never counts more than so many separate signals: when the whole market falls, thousands of puts win for one and the same reason."""
+
+    def __init__(self, cap: float = 0.0) -> None:
+        self.cap = cap
         self.a = np.eye(SIZE) * PRIOR
         self.b = np.zeros(SIZE)
         self.seen = 0
@@ -86,7 +91,7 @@ class Model:
 
     @property
     def ready(self) -> bool:
-        return self.seen >= LEARNED
+        return self.days >= DAYS if self.cap else self.seen >= LEARNED
 
     def expect(self, rule: str, group: str, x: list[float]) -> tuple[float, float]:
         """What this signal should earn on average, in units of the risk, and how unsure that is."""
@@ -120,6 +125,7 @@ class Model:
         crowd = Counter((r["rule"], r["group"], r["side"], int(r["ts"] // 1800)) for r in rows)      # many stocks at once are one event, not many
         if rows:
             w = np.array([crowd[r["rule"], r["group"], r["side"], int(r["ts"] // 1800)] ** -0.5 for r in rows])
+            w *= min(1.0, self.cap / w.sum()) if self.cap else 1.0
             y = np.array([clip(r["r"], -1.5, 3.0) for r in rows])
             parts = [slice(i, i + 4000) for i in range(0, len(rows), 4000)]
             table = lambda p: np.array([features(r["rule"], r["group"], r["x"]) for r in rows[p]])  # noqa: E731
@@ -148,6 +154,15 @@ class Model:
         self.days += 1
         self._solve()
 
+    def calmer(self, cap: float) -> "Model":
+        """The same knowledge, as if no day had counted more than `cap`. Good for the start, when one single day has taught nearly everything."""
+        m, eye = Model(cap), PRIOR * np.eye(SIZE)
+        s = min(1.0, cap / max(float(self.a[0, 0]) - PRIOR, 1e-9))
+        m.a, m.b, m.seen, m.days, m.weight = eye + s * (self.a - eye), s * self.b, self.seen, self.days, dict(self.weight)
+        m.pairs, m.exits = {k: [s * v for v in x] for k, x in self.pairs.items()}, {k: [s * v for v in x] for k, x in self.exits.items()}
+        m._solve()
+        return m
+
     def lessons(self, n: int = 6) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
         """What it has learned about the facts that count for all strategies: the best and the worst."""
         i = 1 + len(GROUPS)
@@ -155,11 +170,11 @@ class Model:
         return [p for p in x if p[1] > 0.005][:n], [p for p in x[::-1] if p[1] < -0.005][:n]
 
     def pack(self) -> dict:
-        return dict(rules=KEYS, facts=list(FACTS), a=[[round(v, 5) for v in r] for r in self.a.tolist()], b=[round(v, 5) for v in self.b.tolist()], seen=self.seen, days=self.days, weight=self.weight, pairs={k: [round(v, 4) for v in x] for k, x in self.pairs.items()}, exits={k: [round(v, 4) for v in x] for k, x in self.exits.items()})
+        return dict(cap=self.cap, rules=KEYS, facts=list(FACTS), a=[[round(v, 5) for v in r] for r in self.a.tolist()], b=[round(v, 5) for v in self.b.tolist()], seen=self.seen, days=self.days, weight=self.weight, pairs={k: [round(v, 4) for v in x] for k, x in self.pairs.items()}, exits={k: [round(v, 4) for v in x] for k, x in self.exits.items()})
 
     @classmethod
     def unpack(cls, d: dict) -> "Model":
-        m = cls()
+        m = cls(d.get("cap", 0.0))
         m.seen, m.days, m.weight = d["seen"], d["days"], m.weight | {k: float(v) for k, v in d["weight"].items() if k in m.weight}
         a, b, m.pairs, m.exits = np.array(d["a"]), np.array(d["b"]), d.get("pairs", {}), d.get("exits", {})
         if d["rules"] == KEYS and d["facts"] == list(FACTS):
