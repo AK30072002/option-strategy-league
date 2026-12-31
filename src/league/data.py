@@ -339,7 +339,7 @@ def token() -> str:
 
 def nearest(rows: list[tuple[Contract, Quote]], spot: float) -> tuple[float, ...] | None:
     """The strike above price with the most open calls and the one below with the most open puts, and both amounts.
-    Then the open puts at the price and three strikes above, the open calls at the price and three strikes below, and when these options end."""
+    Then the open puts at the price and three strikes above, the open calls at the price and three strikes below, when these options end, and the strike at which all of them together would pay the least (max pain)."""
     end = min((c.expiry for c, _ in rows), default=None)
     calls = [(q.oi, c.strike) for c, q in rows if c.expiry == end and c.call and spot * 0.999 <= c.strike <= spot * 1.05 and q.oi]
     puts = [(q.oi, c.strike) for c, q in rows if c.expiry == end and not c.call and spot * 0.95 <= c.strike <= spot * 1.001 and q.oi]
@@ -349,7 +349,9 @@ def nearest(rows: list[tuple[Contract, Quote]], spot: float) -> tuple[float, ...
     ks = sorted({c.strike for c, _ in rows if c.expiry == end})
     i = min(range(len(ks)), key=lambda j: abs(ks[j] - spot))
     up, down = set(ks[i:i + 4]), set(ks[max(0, i - 3):i + 1])
+    mine = [(c.strike, c.call, q.oi) for c, q in rows if c.expiry == end and q.oi]
+    pain = min(ks, key=lambda k: sum(oi * max(0.0, (k - s) if call else (s - k)) for s, call, oi in mine))
     return (a[1], b[1], a[0], b[0], sum(q.oi for c, q in rows if c.expiry == end and not c.call and c.strike in up),
-            sum(q.oi for c, q in rows if c.expiry == end and c.call and c.strike in down), end)
+            sum(q.oi for c, q in rows if c.expiry == end and c.call and c.strike in down), end, pain)
 
 

@@ -755,6 +755,130 @@ def test_price_turns_at_the_option_wall():
     assert look(m, None) is None
 
 
+# -- the 21 ideas of the second search --------------------------------------------------------------------------------------------------
+NEW21 = [k for k, r in RULES.items() if r.look.__module__ == "league.patterns"]
+
+
+def walk_through(sim_bars, groups, mates, only):
+    """Every idea is asked once a minute, without waiting times: (idea, market, minute, side)."""
+    from league.strategies import Around
+    out, ms = [], {k: Market(k, g) for k, g in groups.items()}
+    end = ts(DAY, 17, 30)
+    for t in sorted({t for x in sim_bars.values() for t in x}):
+        for k, m in ms.items():
+            if (b := sim_bars[k].get(t)) is not None:
+                m.minute(b)
+                m.ts = t + 55
+                m.walls, m.chain, m.pain = (0.0, 0.0, 0.0, 0.0), (1.0, 1.0, end), m.day.o
+        for k, m in ms.items():
+            if m.ts != t + 55 or not m.ready or t < ts(DAY, 5, 30) - 2 * 86400:
+                continue
+            a = Around(None, ms.get(mates.get(k)))
+            for r in only:
+                if m.group in RULES[r].groups:
+                    s = RULES[r].look(m, a)
+                    if s:
+                        assert s.stop > 0 and s.target >= 1.2 * s.stop - 1e-9 and s.minutes >= 20, (r, s)
+                        out.append((r, k, t, s.side))
+    return out
+
+
+def test_new_ideas_upside_down_give_the_opposite_signal():
+    """If all prices are turned upside down, buyers become sellers and every signal must become its opposite."""
+    _, bars = world(5)
+    groups = {"NIFTY": "index", "BTC": "crypto", "ETH": "crypto"}
+    x = {"NIFTY": bars["NIFTY"], "BTC": bars["BTC"], "ETH": [Bar(b.t, *(1600 + (p - 49000) * 0.04 + 6 * np.sin(b.t / 5000) for p in (b.o, b.h, b.l, b.c)), b.v, b.buy, b.oi) for b in bars["BTC"]]}
+    up = {k: {b.t: b for b in v} for k, v in x.items()}
+    mid = {k: v[0].o for k, v in x.items()}
+    down = {k: {b.t: Bar(b.t, 2 * mid[k] - b.o, 2 * mid[k] - b.l, 2 * mid[k] - b.h, 2 * mid[k] - b.c, b.v, b.v - b.buy, b.oi) for b in v} for k, v in x.items()}
+    only = [k for k in NEW21 if k not in ("thin_zone", "initial_balance", "vcp")]          # these three measure in percent or steps of the price
+    a, b = (walk_through(z, groups, {"BTC": "ETH", "ETH": "BTC"}, only) for z in (up, down))
+    assert len(a) > 200 and len({r for r, *_ in a}) >= 10
+    same = set(a) & {(r, k, t, -side) for r, k, t, side in b}
+    assert len(same) >= 0.98 * max(len(a), len(b)), sorted(set(a) - same)[:5]
+
+
+def candles(path, minutes=5, vol=100.0):
+    out, last = [], path[0]
+    for i, c in enumerate(path):
+        out.append(Bar(300.0 * i * minutes / 5, last, max(last, c) + 1, min(last, c) - 1, c, vol, vol / 2))
+        last = c
+    return out
+
+
+def seen_by(rule, bars, price, frame="f5", **k):
+    """The idea sees these finished candles, and price is here now."""
+    from types import SimpleNamespace as N
+    f = lambda b: N(bars=b, live=Bar(1e9, b[-1].c, max(price, b[-1].c), min(price, b[-1].c), price), kept={}, tail=lambda n, b=b: b[-n:], last=N(e50=k.pop("e50", 0.0)), minutes=5)  # noqa: E731
+    m = N(atr=10.0, atr15=10.0, price=price, rvol=1.5, ts=0.0, **k)
+    m.f5 = m.f15 = f(bars)
+    return RULES[rule].look(m, None)
+
+
+def zigzag(*points):
+    """From point to point in even steps: (candle, price), (candle, price), ..."""
+    out = []
+    for (i, a), (j, b) in zip(points, points[1:]):
+        out += [a + (b - a) * n / (j - i) for n in range(j - i)]
+    return [*out, points[-1][1]]
+
+
+def test_shapes_are_recognised():
+    falling = zigzag((0, 940), (8, 1000), (16, 950), (24, 990), (32, 942), (40, 980), (50, 935), (59, 966))                     # highs 1000, 990, 980: the line is now at 970
+    assert seen_by("trendline", candles(falling), 974).side == 1
+    assert seen_by("trendline", candles(falling), 966) is None and seen_by("trendline", candles(falling), 985) is None              # not yet, and too late
+    tri = zigzag((0, 960), (6, 1040), (13, 962), (20, 1025), (27, 976), (33, 1012), (39, 1000))
+    up, down = seen_by("triangle", candles(tri), 1008), seen_by("triangle", candles(tri), 984)
+    assert up.side == 1 and down.side == -1 and up.target > 40
+    assert seen_by("wedge", candles(tri), 1008) is None
+    tired = zigzag((0, 940), (6, 1010), (13, 952), (20, 1022), (27, 988), (33, 1031), (39, 1026))
+    assert seen_by("wedge", candles(tired), 1017).side == -1 and seen_by("triangle", candles(tired), 1017) is None
+    hs = zigzag((0, 940), (8, 1020), (14, 982), (20, 1050), (27, 980), (34, 1022), (43, 986))
+    s = seen_by("head_shoulders", candles(hs), 976)
+    assert s.side == -1 and 60 <= s.target <= 80 and seen_by("head_shoulders", candles(hs), 990) is None
+    dip = zigzag((0, 1000), (12, 960), (24, 935), (36, 962), (46, 1000), (51, 984), (55, 997))
+    s = seen_by("cup", candles(dip), 1006)
+    assert s.side == 1 and s.target >= 1.5 * s.stop and seen_by("cup", candles(dip), 998) is None
+
+
+def test_two_markets_that_disagree():
+    from types import SimpleNamespace as N
+    n = [4 * np.sin(i / 2.3) + 2 * np.cos(i * 1.7) for i in range(70)]
+    a, b = [1000 + x for x in n], [500 + x / 2 for x in n]
+    a[-4:], b[-4:] = [985, 975, 982, 984], [498.5, 498.2, 498.4, 498.6]                   # the first makes a clear new low, the second does not
+    def market(path, price, atr, name):
+        x = candles(path)
+        f = N(bars=x, kept={}, tail=lambda n: x[-n:], closes=lambda n: np.array([y.c for y in x[-n:]]), minutes=5)
+        m = N(name=name, atr=atr, atr15=atr, price=price, ts=0.0, ready=True, f5=f)
+        m.speeds = (m,)
+        return m
+    one, two = market(a, 990, 10.0, "Gold"), market(b, 499, 5.0, "Silver")
+    s = RULES["smt"].look(one, N(mate=two))
+    assert s is not None and s.side == 1 and "Silver" in s.why
+    assert RULES["smt"].look(one, N(mate=None)) is None
+
+
+def test_the_day_options_end():
+    from types import SimpleNamespace as N
+    x = [Bar(300.0 * i, 9990, 9999, 9985, 9992, 1) for i in range(30)]
+    m = N(atr=10.0, atr15=17.0, price=10003.0, ts=0.0, rvol=1.5, walls=(10000.0, 9900.0, -5.0, 0.0), chain=(1.0, 1.0, 2 * 3600.0), pain=10060.0, moved=lambda n: 5.0)
+    m.f5 = N(bars=x, high=lambda n: 9999.0, low=lambda n: 9985.0)
+    assert RULES["expiry_break"].look(m, None).side == 1
+    s = RULES["max_pain"].look(m, None)
+    assert s.side == 1 and s.target == pytest.approx(57) and s.minutes <= 105
+    m.walls = (10000.0, 9900.0, 5.0, 0.0)             # sellers of calls are not leaving
+    assert RULES["expiry_break"].look(m, None) is None
+    m.chain = (1.0, 1.0, 30 * 3600.0)                 # options end tomorrow
+    assert RULES["max_pain"].look(m, None) is None and RULES["expiry_break"].look(m, None) is None
+
+
+def test_max_pain():
+    q = lambda oi: Quote(0, [(1, 1)], [(2, 1)], 1.5, oi)  # noqa: E731
+    c = lambda k, call: Contract(f"{k}{call}", "x", call, float(k), 1e6, "nse", 1, 1)  # noqa: E731
+    rows = [(c(1000, False), q(100)), (c(1010, False), q(500)), (c(1010, True), q(400)), (c(1020, True), q(600)), (c(1020, False), q(10)), (c(1000, True), q(5))]
+    assert data.nearest(rows, 1011.0)[-1] == 1010
+
+
 # -- the feed for the private order program ------------------------------------------------------------------------------------------
 def test_the_feed_shows_what_the_models_hold(played, tmp_path):
     import subprocess

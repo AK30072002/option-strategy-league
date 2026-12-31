@@ -57,6 +57,7 @@ class State:
     pc: float | None = None
     e5: float | None = None
     e9: float | None = None
+    e15: float | None = None
     e21: float | None = None
     e26: float | None = None
     e12: float | None = None
@@ -83,7 +84,7 @@ class State:
 
     def step(self, b: Bar) -> "State":
         s, c, first = State(self.n + 1, b.c), b.c, self.pc is None
-        s.e5, s.e9, s.e12, s.e21, s.e26, s.e50, s.e200 = (_ema(x, c, n) for x, n in ((self.e5, 5), (self.e9, 9), (self.e12, 12), (self.e21, 21), (self.e26, 26), (self.e50, 50), (self.e200, 200)))
+        s.e5, s.e9, s.e12, s.e15, s.e21, s.e26, s.e50, s.e200 = (_ema(x, c, n) for x, n in ((self.e5, 5), (self.e9, 9), (self.e12, 12), (self.e15, 15), (self.e21, 21), (self.e26, 26), (self.e50, 50), (self.e200, 200)))
         s.sig = _ema(self.sig, s.e12 - s.e26, 9)
         tr = b.h - b.l if first else max(b.h - b.l, abs(b.h - self.pc), abs(b.l - self.pc))
         k = min(s.n, 14)
@@ -139,6 +140,7 @@ class Frame:
         self._now: State | None = None
         self.rsis: deque[float] = deque(maxlen=60)
         self._tails: dict[int, list[Bar]] = {}
+        self.kept: dict[str, object] = {}    # patterns found after the last finished candle
 
     def add(self, m: Bar, start: float) -> bool:
         """Takes one finished minute or the forming one again. True if a candle was finished by this."""
@@ -159,6 +161,7 @@ class Frame:
         self.rsis.append(self.last.rsi)
         self.live = self._now = None
         self._tails.clear()
+        self.kept.clear()
 
     def tail(self, n: int) -> list[Bar]:
         """The last n finished candles."""
@@ -277,6 +280,7 @@ class Market:
         self.oi = 0.0
         self.walls: tuple[float, float, float, float] | None = None     # busiest call strike and put strike by open interest, and how it changed in 15 minutes
         self.chain: tuple[float, float, float] | None = None            # open puts and calls close to the price, and when these options end
+        self.pain: float | None = None       # the strike where all open options of the next date together pay the least
         self.news: list[tuple[float, int, str]] = []         # when first seen, tone, headline
         self.tape_at = 0.0
 

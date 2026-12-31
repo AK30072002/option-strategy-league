@@ -1,6 +1,6 @@
 # The strategies and where the ideas come from
 
-The ideas come from public pages, videos and social media. The exact rules are our own reading of them, written in [strategies.py](../src/league/strategies.py). The first 32 were fixed on 29 December 2026 before the first trade, the others later on the same evening. All stay the same all month. What a page promises about its own idea ("60% success", for example) is not taken over: the month will show it.
+The ideas come from public pages, videos and social media. The exact rules are our own reading of them, written in [strategies.py](../src/league/strategies.py) and [patterns.py](../src/league/patterns.py). The first 32 were fixed on 29 December 2026 before the first trade, the others later on the same evening. All stay the same for the whole test. What a page promises about its own idea ("60% success", for example) is not taken over: the live test will show it.
 
 Every trade buys a call or a put. The stop and the target are prices of the market, not of the option. The stop is kept between 0.8 and 5 usual 5-minute candles. Indian trades are closed the same day.
 
@@ -559,9 +559,164 @@ The strike with the most open calls is a ceiling, the one with the most open put
 - Markets: indices, crypto. At most 2 signals per market and day, 60 minutes apart.
 - Idea from: Instagram reel by tradewithkiru: [support and resistance from the option chain](https://www.instagram.com/reel/DhnO0nig3hx/)
 
-## 80. Coin flip (yardstick, not an idea)
+## 80. Trend line break
+
+A line over falling highs (or under rising lows) was touched at least three times; price breaks it with volume.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [TrendSpider, trading trend lines with chart patterns](https://trendspider.com/learning-center/chart-pattern-trendline-trading-strategies/); [TradeZero, the three entries of a breakout](https://tradezero.com/en-nl/blog/the-anatomy-of-a-high-probability-breakout)
+
+## 81. Third touch of the trend line
+
+In a trend price comes back to the line under its lows (or over its highs) for the third time and turns there.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [TrendSpider, trading trend lines with chart patterns](https://trendspider.com/learning-center/chart-pattern-trendline-trading-strategies/); [TradeZero, the three entries of a breakout](https://tradezero.com/en-nl/blog/the-anatomy-of-a-high-probability-breakout)
+
+## 82. Triangle
+
+Lower highs and higher lows run together; price leaves the triangle on one side. The target is its height.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [Trade Ideas, rules for chart patterns](https://www.trade-ideas.com/learning-center/trading-strategies/chart-pattern-trading-strategies/); [Dhan, intraday chart patterns](https://dhan.co/blog/intraday-trading/intraday-trading-chart-patterns.md); [Investing.com, stop and measured target](https://www.investing.com/academy/analysis/using-technical-patterns-for-trading)
+
+## 83. Wedge
+
+Both lines rise and run together: price is tired and breaks down (or both fall, and it breaks up).
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [Trade Ideas, rules for chart patterns](https://www.trade-ideas.com/learning-center/trading-strategies/chart-pattern-trading-strategies/); [Dhan, intraday chart patterns](https://dhan.co/blog/intraday-trading/intraday-trading-chart-patterns.md); [Investing.com, stop and measured target](https://www.investing.com/academy/analysis/using-technical-patterns-for-trading)
+
+## 84. Head and shoulders
+
+Three highs, the middle one the highest (or three lows upside down); price breaks the line under them. The target is the height of the head.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [Trade Ideas, rules for chart patterns](https://www.trade-ideas.com/learning-center/trading-strategies/chart-pattern-trading-strategies/); [Dhan, intraday chart patterns](https://dhan.co/blog/intraday-trading/intraday-trading-chart-patterns.md); [Investing.com, stop and measured target](https://www.investing.com/academy/analysis/using-technical-patterns-for-trading)
+
+## 85. Cup and handle
+
+A long rounded dip back to the old high, a small rest, and price leaves the high behind (or the same upside down).
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [Trade Ideas, rules for chart patterns](https://www.trade-ideas.com/learning-center/trading-strategies/chart-pattern-trading-strategies/); [Dhan, intraday chart patterns](https://dhan.co/blog/intraday-trading/intraday-trading-chart-patterns.md); [Investing.com, stop and measured target](https://www.investing.com/academy/analysis/using-technical-patterns-for-trading)
+
+## 86. Narrower and narrower
+
+Three rests under the same high, each much smaller than the one before, with falling volume; then price breaks out with volume.
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [TradingView, breakout from a zone that gets narrower](https://th.tradingview.com/chart/GOLD/k9Ocnlg8-Intra-Day-Strategies-Part-2-Breakout-Momentum)
+
+## 87. Candle range: sweep and other side
+
+One hour sets a range, the next takes out one end and closes back inside, the third often goes to the other end.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [Quantum Algo, the three-candle model](https://www.quantum-algo.com/blog/guides/candle-range-theory-crt/); [El Trader Financiado, rules and data](https://www.eltraderfinanciado.com/en/blog/crt-trading), which says that nobody has published proof that it works on short candles
+
+## 88. Silver bullet hours
+
+Only 3 to 4, 10 to 11 AM and 2 to 3 PM New York time: price takes out a high or low, turns so fast that it leaves a gap, and goes on.
+
+- Markets: commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [TradingView, Silver Bullet by GBB](https://www.tradingview.com/script/teL2dDvS/), whose own test found nothing special about these hours; [TMGM, times and rules](https://www.tmgm.com/en/academy/trading-academy/silver-bullet-strategy)
+
+## 89. Gap that failed
+
+A gap left by a fall is closed by a strong candle through it: it now holds from below. Price returns to it once and goes on (or upside down).
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 45 minutes apart. Added on 31 December 2026.
+- Idea from: [TradingView, guide to ICT concepts](https://in.tradingview.com/chart/BTCUSDT.P/XrrOfC4G-Mastering-ICT-Concepts-The-Ultimate-Trading-Strategy-Guide)
+
+## 90. Breaker block
+
+The last rise before a fall was broken from below: that candle now holds. Price returns to it once and goes on (or upside down).
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 45 minutes apart. Added on 31 December 2026.
+- Idea from: [TradingView, guide to ICT concepts](https://in.tradingview.com/chart/BTCUSDT.P/XrrOfC4G-Mastering-ICT-Concepts-The-Ultimate-Trading-Strategy-Guide)
+
+## 91. Two markets disagree
+
+Two markets that move together: one makes a new low, the other does not follow, and price turns (or the same at a high).
+
+- Markets: indices, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [TradingView, SMT divergence engine](https://in.tradingview.com/script/jPlj9ENX-SMT-Divergence-Engine/); [TradingView, what is SMT divergence](https://www.tradingview.com/ideas/smartmoneydivergence)
+
+## 92. Two markets break out together
+
+Two markets that move together leave the range of their last hour in the same minutes.
+
+- Markets: indices, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [TradingView, SMT divergence engine](https://in.tradingview.com/script/jPlj9ENX-SMT-Divergence-Engine/); [TradingView, what is SMT divergence](https://www.tradingview.com/ideas/smartmoneydivergence)
+
+## 93. 9 and 15 averages at an angle
+
+Both averages rise steeply; a candle dips to them and closes strong; buy above that candle (or upside down). Target two stops.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [Scribd, 9 and 15 average setting](https://www.scribd.com/document/696030774/9-15-EMA); [TradingView, 9 and 15 averages for NIFTY and Bank NIFTY](https://th.tradingview.com/script/KOaQG8mK-ITM-EMA-Scalper-9-15-Dual-Index-Confirmation)
+
+## 94. First hour breakout
+
+The first hour was narrow; price leaves it on the right side of the day's average price. The target is the size of that hour.
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [TradingView, first hour breakout with the average price](https://de.tradingview.com/script/yc6JyC1T-Initial-Balance-Breakout-samjNQ-v3/); [TradingView, opening ranges and failed breakouts](https://in.tradingview.com/scripts/search/high%20low/page-19)
+
+## 95. Opening trap
+
+Price leaves the range of the first 15 minutes, does not get far and comes back inside: those who followed are caught. The trade goes to the other side.
+
+- Markets: indices, stocks, commodities, crypto. At most 1 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [TradingView, first hour breakout with the average price](https://de.tradingview.com/script/yc6JyC1T-Initial-Balance-Breakout-samjNQ-v3/); [TradingView, opening ranges and failed breakouts](https://in.tradingview.com/scripts/search/high%20low/page-19)
+
+## 96. Order flow does not confirm
+
+Price makes a new low, but fewer sellers were in a hurry than at the last one (or the same at a high), and price turns.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [NexusFi, delta divergence](https://nexusfi.com/a/market-structure/delta-divergence-futures-trading)
+
+## 97. Fast lane between busy prices
+
+Yesterday little was traded between two busy prices; price leaves one of them and often runs quickly to the next.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [ATAS, busy and thin prices in the volume profile](https://atas.net/blog/volume-profile-strategy-nq-futures/)
+
+## 98. Flush and turn
+
+Price runs fast, many positions are closed by force at the same time, then it turns: nobody is left to push it further.
+
+- Markets: indices, stocks, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: A common idea among crypto traders, in our own rules. Background on positions that are too crowded: [Ledger Academy](https://www.ledger.com/academy/topics/economics-and-regulation/cme-gap-funding-rates)
+
+## 99. Expiry day, last hours
+
+On the day options end, price leaves the range of the last hour and a half in the afternoon while sellers of options give up. We buy the options of the next date.
+
+- Markets: indices, crypto. At most 1 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [Sahi, expiry day playbook](https://www.sahi.com/blogs/nifty-expiry-day-strategies-scalping-guide); [TradingView, expiry day](https://in.tradingview.com/ideas/expirydaystrategy)
+
+## 100. Pull of max pain
+
+On the day options end, price often drifts to the strike where all options together pay the least.
+
+- Markets: indices, crypto. At most 1 signals per market and day, 60 minutes apart. Added on 31 December 2026.
+- Idea from: [Sahi, expiry day playbook](https://www.sahi.com/blogs/nifty-expiry-day-strategies-scalping-guide); [TradingView, expiry day](https://in.tradingview.com/ideas/expirydaystrategy)
+
+## 101. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 
 - Markets: indices, stocks, commodities, crypto. At most 3 signals per market and day, 60 minutes apart.
 - Idea from: Our own yardstick
+
+## Looked at and left out
+
+- **CME gap of Bitcoin:** the futures exchange in Chicago no longer closes at the weekend for Bitcoin, so there is no new gap each week ([Ledger Academy](https://www.ledger.com/academy/topics/economics-and-regulation/cme-gap-funding-rates)).
+- **Selling straddles, strangles and spreads:** this test only buys options. Selling them can lose far more than was paid.
+- **Same-day "hero zero" options:** the options that end the same day lose most of their value in hours. Idea "Expiry day, last hours" follows the same move with options of the next date.
+- **Reels that promise 87% or 92% winners** without showing a rule: there is nothing to test.
+- **Instagram's topic pages:** Instagram asks programs not to read them. Reels that the owner sends are looked at one by one.

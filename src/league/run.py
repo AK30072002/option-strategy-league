@@ -227,10 +227,10 @@ class Runner:
                 m.news = [*m.news[-20:], (now, tone, title)]
         for k, v in chains.items():
             old = next((x for x in v if x[0] >= now - 1000), v[-1])
-            _, call, put, a, b, puts, calls, end = v[-1]
+            _, call, put, a, b, puts, calls, end, pain = v[-1]
             m = self.e.markets[k]
             m.walls = (call, put, a - old[3] if old[1] == call else 0.0, b - old[4] if old[2] == put else 0.0) if now - v[-1][0] < 900 else None
-            m.chain = (puts, calls, end) if now - v[-1][0] < 900 else None
+            m.chain, m.pain = ((puts, calls, end), pain) if now - v[-1][0] < 900 else (None, None)
 
     # -- the prices ----------------------------------------------------------------------------------------
     def look(self, now: float) -> None:

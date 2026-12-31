@@ -28,6 +28,7 @@ class Signal:
 class Around:
     """What a strategy may know about other markets."""
     lead: Market | None = None          # NIFTY for Indian stocks, Bitcoin for Ethereum
+    mate: Market | None = None          # the market that usually moves with this one: NIFTY and Bank NIFTY, gold and silver, Bitcoin and Ethereum
     breadth: float = 0.0                # +1 all stocks above their average price of the day, -1 all below
 
 
@@ -1148,3 +1149,4 @@ def coin(m, a):
     return signal(m, 1 if h // 1024 % 2 else -1, 1.2 * m.atr15, 2, 180, "no reason: this one shows what luck alone does")
 
 
+from . import patterns  # noqa: E402,F401  the ideas of the second search, kept in their own file

@@ -1,5 +1,40 @@
 # What was changed during the test, and why
 
+## 31 December 2026, 11 PM: 21 more ideas, 100 in all
+
+The owner asked for a wider search. Missing were chart patterns drawn with lines, two related markets against each other, setups of the ICT school, the opening trap and the day on which options end. They are in [patterns.py](../src/league/patterns.py), their sources in [SOURCES.md](SOURCES.md):
+
+trend line break, third touch, triangle, wedge, head and shoulders, cup and handle, narrower and narrower, candle range, silver bullet hours, gap that failed, breaker block, two markets disagree, two markets break out together, 9 and 15 averages at an angle, first hour breakout, opening trap, order flow does not confirm, fast lane between busy prices, flush and turn, expiry day, max pain.
+
+That makes 1,716 strategies and 1.27 billion possible combinations of two to six. The new ones begin at zero.
+
+### The exam on old prices before the models may follow them
+
+The whole program, with calculated option prices and live costs. New ideas were judged on periods that had no part in choosing them. Result of the ₹50,000 accounts:
+
+| Crypto model | Ideas as before | All 100 ideas |
+|---|---:|---:|
+| October to December 2024 | +₹32,999 | +₹46,163 |
+| July to September 2025 | +₹11,286 | +₹14,427 |
+| April and May 2026 | +₹1,138 (1 trade) | +₹4,268 |
+| November and December 2026 | +₹85,745 | +₹195,817 |
+
+| Model for NIFTY and stocks | Without the 21 | With them |
+|---|---:|---:|
+| September to November 2019 | +₹46,263 | +₹40,069 |
+| September to November 2021 | +₹44,662 | +₹37,987 |
+| March to May 2022 | +₹60,052 | +₹60,802 |
+| August to October 2022 | +₹28,319 | +₹32,467 |
+
+Commodities, three periods: the new ideas changed almost nothing (+₹28,101 stayed +₹28,101, −₹9,370 became −₹9,977, −₹20,140 stayed −₹20,140).
+
+So:
+- **The crypto model may now follow all 100 ideas** and still takes only trades whose costs are at most a tenth of the stop. Its average gain per trade stayed about the same (0.45 instead of 0.41 of the planned loss); it finds more trades.
+- **The models for NIFTY and commodities stay as they were.** They still learn from the new signals and see when a new idea agrees with an old one.
+- Best of the new ones: trend line break and head and shoulders, in crypto and in stocks. Worst: candle range and opening trap in stocks, two markets disagree in commodities. All run live, with their own accounts.
+
+What this exam does not show: the same setting run twice with other ideas beside it already differs by some ₹15,000, so the smaller differences above mean nothing. NIFTY and stocks were tested without Bank NIFTY, so "two markets" could not speak there, and the expiry ideas not at all, because there are no old option chains. **In most periods the models won between 30 and 45 of 100 trades.** More ideas do not make a system that wins nine times out of ten.
+
 ## 31 December 2026, late evening: no more tiny Bitcoin and Ethereum trades
 
 A trade was closed at its stop with a loss of ₹6 instead of about ₹2,200. The loss was calculated correctly, the size was wrong: 1 lot instead of about 170.
