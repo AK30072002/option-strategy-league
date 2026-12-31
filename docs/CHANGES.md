@@ -40,7 +40,7 @@ What this exam does not show: the same setting run twice with other ideas beside
 A Bitcoin trade was closed at its stop with a loss of ₹6 instead of about ₹2,300. The loss was calculated correctly, the size was wrong: 1 lot instead of about 170. There were two reasons, each behind about half of the 106 small trades in Bitcoin and Ethereum (planned loss below ₹1,000, of 496):
 
 - **Only the best seller was seen.** Delta India's list of option prices names only the best seller, and that one sometimes offers a single lot. The program took this for everything that is on offer, although others waited just behind. This was the trade with ₹6. Since 9:52 PM up to twenty buyers and sellers of each option are read. The program buys from sellers up to 3% above the best price, and if they offer less than half of what the account wants, there is no trade.
-- **Only a few rupees were left under the loss limit of the day.** An account that had lost ₹4,981 of its ₹5,000 bought one more lot with ₹19 at risk. Since 11:40 PM there is no new trade when less than ₹1,000 is left under the limit of the day, or under the ₹5,000 for all open trades together.
+- **Only a few rupees were left under the loss limit of the day.** An account that had lost ₹4,981 of its ₹5,000 bought one more lot with ₹19 at risk. Since 11:25 PM there is no new trade when less than ₹1,000 is left under the limit of the day, or under the ₹5,000 for all open trades together.
 
 The second rule holds for all accounts and markets. The old trades stay as they are. Together the 106 small ones lost ₹4,699.
 
