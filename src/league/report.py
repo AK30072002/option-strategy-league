@@ -272,7 +272,7 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
             f"Those of four, five and six are counted from the list of signals every hour, if they have traded at least {LEAST} times" + ("." if e.combos.full else "; there are so many that only the most frequent ones of each size are counted."), "",
             "The best ones of each market stand on its page. All of them, once a day: [strategies.csv](strategies.csv) and [combinations.csv](combinations.csv). Every signal with its three results: folder [signals](signals).", "", *_named(e)]
     if e.history:
-        out += ["## Day by day", "", "Result of all ideas, and in brackets of the market's own model.", "", table(["Day", *(KIND[p] for p in POOLS), "First model"], [[h["day"], *(f"{rs(sum(h['markets'][p]['money'].values()))} ({rs(h['markets'][p]['model'])})" if h.get("markets") else "–" for p in POOLS), f"{rs(h['model'])} ({h['model_trades']} trades)"] for h in reversed(e.history)]), "",
+        out += ["## Day by day", "", "Result of all ideas, and in brackets of the market's own model.", "", table(["Day", *(KIND[p] for p in POOLS), "First model"], [[h["day"], *(f"{rs(sum(v for k, v in h['markets'][p]['money'].items() if k in KEYS))} ({rs(h['markets'][p]['model'])})" if h.get("markets") else "–" for p in POOLS), f"{rs(h['model'])} ({h['model_trades']} trades)"] for h in reversed(e.history)]), "",
                 "One page for each day: folder [days](days).", ""]
     mine = [t for t in e.trades if t.who == MODEL]
     if mine or m.open:
@@ -295,7 +295,7 @@ def day_page(e: Engine, line: dict) -> str:
     out = [f"# {line['day']}", "", f"{line['signals']} signals finished, {line['trades']} trades of the strategies closed. The first model closed {line['model_trades']} ({rs(line['model'])}, account {rs(line['value'], False)}).", ""]
     for who, pool in OWN.items():
         h = line["markets"][pool]
-        out += [f"# {KIND[pool]}", "", f"{h['signals']} signals finished, {h['trades']} trades of the ideas closed: {rs(sum(h['money'].values()))}. The model of this market closed {h['model_trades']} ({rs(h['model'])}, account {rs(h['value'], False)}).", ""]
+        out += [f"# {KIND[pool]}", "", f"{h['signals']} signals finished, {h['trades']} trades of the ideas closed: {rs(sum(v for k, v in h['money'].items() if k in KEYS))}. The model of this market closed {h['model_trades']} ({rs(h['model'])}, account {rs(h['value'], False)}).", ""]
         count = Counter(t.who for t in e.trades if POOL[t.group] == pool)
         f: dict[str, list[float]] = {}
         say: dict[str, list[float]] = {}
