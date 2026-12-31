@@ -317,6 +317,19 @@ class Crypto:
         for k in sorted({c.key.split("-")[1] for c in cs}):
             got = {c.key: q for c, q in self.chain(k, 0, now, 4)}
             out |= {c.key: got[c.key] for c in cs if c.key in got}
+
+        def deep(key: str) -> tuple[str, Quote | None]:
+            """The list above names only the best buyer and seller, often with one single lot. Here are those who wait behind them too."""
+            try:
+                r = json.loads(self._get(f"{DELTA}/v2/l2orderbook/{key}?depth=20")).get("result") or {}
+            except (ConnectionError, ValueError, KeyError, Refused):
+                return key, None
+            rows = lambda s: [(number(x["price"]), number(x["size"])) for x in r.get(s) or [] if number(x["price"]) and number(x["size"])]  # noqa: E731
+            return key, Quote(time.time(), sorted(rows("buy"), reverse=True), sorted(rows("sell")), out[key].last, out[key].oi)
+        with ThreadPoolExecutor(8) as pool:                                # only where the gap leaves a chance to trade at all
+            for key, q in pool.map(deep, [k for k, q in out.items() if q.bid and q.ask and q.ask - q.bid <= 0.25 * q.mid]):
+                if q is not None and q.bids and q.asks:
+                    out[key] = q
         return out
 
 

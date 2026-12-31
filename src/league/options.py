@@ -44,6 +44,10 @@ class Quote:
         return (self.bid + self.ask) / 2
 
 
+NEAR = 0.03                   # only sellers up to this share above the best price are bought from
+ENOUGH = 0.5                  # and if they offer less than this part of what the account wants, there is no trade: a tiny one shows nothing
+
+
 def walk(rows: list[tuple[float, float]], lots: float) -> float | None:
     """The average price for so many lots, taking what waits in the order book from the best price on. None if too little waits."""
     left, paid = lots, 0.0
@@ -131,9 +135,14 @@ def choose(group: str, rows: list[tuple[Contract, Quote]], spot: float, side: in
         one = (q.ask - at_stop) * c.worth
         if one <= 0:
             continue
-        lots = int(min(risk / (one + 0.02 * q.ask * c.worth), 0.9 * cash / (q.ask * c.worth), sum(x for _, x in q.asks)))
+        asks = [r for r in q.asks if r[0] <= q.ask * (1 + NEAR)]
+        want, there = int(min(risk / (one + 0.02 * q.ask * c.worth), 0.9 * cash / (q.ask * c.worth))), sum(x for _, x in asks)
+        if want >= 1 and there < ENOUGH * want:
+            why = "too few lots are offered" if best is None else why
+            continue
+        lots = int(min(want, there))
         while lots >= 1:
-            pay = walk(q.asks, lots)
+            pay = walk(asks, lots)
             fee = charge(c, pay, lots, spot, True)
             loss = (pay - at_stop) * c.worth * lots + fee + charge(c, at_stop, lots, spot, False)
             if loss <= risk and pay * c.worth * lots + fee <= cash:

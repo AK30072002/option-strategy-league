@@ -1,5 +1,18 @@
 # What was changed during the test, and why
 
+## 31 December 2026, late evening: no more tiny Bitcoin and Ethereum trades
+
+A trade was closed at its stop with a loss of ₹6 instead of about ₹2,200. The loss was calculated correctly, the size was wrong: 1 lot instead of about 170.
+
+**The reason:** Delta India's list of option prices names only the best seller, and that one often offers a single lot. The program took this for everything that is on offer. It bought 1 lot although others waited just behind.
+
+**How often:** 91 of 446 trades of the strategies in Bitcoin and Ethereum planned a loss of less than ₹1,000, 24 of them less than ₹50. India and commodities were not affected, there the program always saw five sellers.
+
+**What is different now**
+- For Bitcoin and Ethereum options the program reads up to twenty buyers and sellers of each option, for buying and for selling.
+- It buys only from sellers up to 3% above the best price. If they offer less than half of what the account wants, there is no trade.
+- The old trades stay as they are. Their share in the results is small, because their amounts were small.
+
 ## 31 December 2026, 10 PM: two new ideas and a signal feed
 
 - **"Line touched often: where is the volume?"** (from a reel of the owner). A price touched three times or more is broken for real only if the volume has moved up to just below it; otherwise the break is fake. New, for all markets.

@@ -179,6 +179,13 @@ def test_choice_keeps_the_loss_inside_the_limit():
     wide = {k: Quote(x.ts, [(x.bid * 0.9, 100)], [(x.ask * 1.1, 100)]) for k, x in q.items()}
     assert "gap" in choose("index", [(c, wide[c.key]) for c in cs], spot, 1, 40, 80, 120, now, 50_000, 2_500)
     assert choose("index", [], spot, 1, 40, 80, 120, now, 50_000, 2_500) == "no option with a buyer and a seller"
+    # 31 December 2026: Bitcoin options were bought with 1 lot, because the best seller had only one
+    c = Contract("C-BTC-51000-010127", "C-BTC-51000-010127", True, 51000.0, now + 86400, "delta", 0.085, 1.0, 0.001)
+    row = lambda *asks: [(c, Quote(now, [(590.0, 500)], list(asks)))]  # noqa: E731
+    assert choose("crypto", row((599.0, 1)), 50900.0, 1, 200, 400, 120, now, 50_000, 2_500) == "too few lots are offered"
+    assert choose("crypto", row((599.0, 1), (700.0, 5000)), 50900.0, 1, 200, 400, 120, now, 50_000, 2_500) == "too few lots are offered"       # the others want far more
+    got = choose("crypto", row((599.0, 1), (600.0, 5000)), 50900.0, 1, 200, 400, 120, now, 50_000, 2_500)
+    assert got.lots > 100 and 1_500 < got.loss <= 2_500 and 599.9 < got.pay < 600
 
 
 def test_money_is_never_lost_or_made_from_nothing(played):
@@ -369,6 +376,8 @@ def test_crypto_reads_candles_and_options():
         if "klines" in url:
             t = int(now // 60 * 60000)
             return json.dumps([[t - 60000 * k, "49000", "49100", "48900", "49050", "12", 0, 0, 0, "9", 0, 0] for k in (2, 1, 0)]).encode()
+        if "l2orderbook/C-" in url:
+            return json.dumps(dict(result=dict(buy=[dict(price="795", size=50)], sell=[dict(price="806", size=400), dict(price="805", size=1)]))).encode()
         if "l2orderbook" in url:
             return json.dumps(dict(result=dict(buy=[dict(price="49040", size=300)], sell=[dict(price="49060", size=100), dict(price="60000", size=9999)]))).encode()
         if "contract_types" in url:
@@ -379,7 +388,9 @@ def test_crypto_reads_candles_and_options():
     assert len(got["bars"]) == 3 and got["bars"][0].buy == 9 and got["book"] == 0.5 and got["bars"][-1].oi == 1067
     cs = c.contracts("BTC", 1, 49050, 120, now)
     assert [x.strike for x in cs] == [48000, 49000, 50000] and cs[0].expiry == ts(date(2027, 1, 2), 17, 30) and cs[0].worth == pytest.approx(0.085)
-    assert c.quotes(cs)[cs[0].key].ask == 805 and data.nearest(c.chain("BTC", 49050, now), 49050)[:6] == (50000, 49000, 100, 100, 200, 200)
+    q = c.quotes(cs)[cs[0].key]
+    assert q.asks == [(805, 1), (806, 400)] and q.bids == [(795, 50)] and q.oi == 100                                  # everyone who waits, not only the best one
+    assert data.nearest(c.chain("BTC", 49050, now), 49050)[:6] == (50000, 49000, 100, 100, 200, 200)
 
 
 def test_news():
