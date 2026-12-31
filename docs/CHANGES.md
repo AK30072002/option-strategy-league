@@ -1,5 +1,45 @@
 # What was changed during the month, and why
 
+## 31 December 2026, in the morning: three kinds of market, kept apart
+
+Until then gold, silver, crude oil and natural gas shared one account per strategy with Bitcoin and Ethereum, and one model learned from everything.
+
+| Found | Changed |
+|---|---|
+| **Commodities could not be seen.** Their results were hidden in one column together with crypto | Every strategy has a separate account for NIFTY and stocks, for commodities and for crypto. Each kind has [its own page](../../../blob/results/commodities.md), with gold, silver, crude oil and natural gas one by one |
+| **The shared model was a stock model.** 94% of all signals came from Indian stocks | Three models with ₹50,000 each. Each learns only from its own markets. The improved model of the night, which had not traded yet, became the one for NIFTY and stocks |
+| **What works in one market says little about another.** The order of the ideas in stocks, commodities and crypto had almost nothing in common on the first live days | Own ranking for each kind of market. On 12 January the best ten of each kind are named, not the best twenty of all |
+| A day on which a market is closed counted as a day of learning | It no longer counts |
+
+All trades so far were put to their own market; the sum is the same as before. Only the forms and combinations of commodities and crypto begin anew, because their shared accounts could not be taken apart.
+
+### Which rules suit commodities and crypto?
+
+The rules of the improved model had been checked on NIFTY and stocks only. So the whole program was run on old one-minute prices of the other markets: Bitcoin and Ethereum in four periods of about 53 days, the four commodities in three periods of about 23 trading days. Costs were set to what the live test really paid; option prices were calculated.
+
+- **Low costs matter most.** Signals whose costs are below a tenth of the stop did better than those between a tenth and a fifth in all seven periods.
+- **Crypto: good ideas stay good for a while.** Ideas chosen on three periods did better than the others on the fourth, all four times. So the crypto model follows only the twenty best.
+- **Commodities: nothing stays good.** Ideas chosen on two periods were no better on the third.
+
+Result of the ₹50,000 accounts. For each period the ideas were chosen on the other periods only:
+
+| Crypto | First model | Crypto model | Its trades |
+|---|---:|---:|---:|
+| October to December 2024 | −₹48,315 | +₹22,296 | 76 |
+| July to September 2025 | −₹12,514 | +₹28,622 | 19 |
+| April to May 2026 | −₹48,367 | +₹1,138 | 1 |
+| November to December 2026 | −₹49,161 | +₹101,172 | 65 |
+
+| Commodities | First model | Commodity model | Its trades |
+|---|---:|---:|---:|
+| 21 September to 20 October 2026 | −₹32,621 | −₹11,246 | 7 |
+| 21 October to 20 November 2026 | −₹322 | +₹18,244 | 52 |
+| 21 November to 28 December 2026 | −₹11,047 | −₹9,933 | 43 |
+
+**How to read this.** The crypto model won only 30 to 47% of its trades in the periods with more than one trade; a few large winners made the result. The limit for the costs was found on the same periods, so this is not a clean exam. Calculated option prices flatter when the market moves more than usual, as in November and December 2026. For commodities no rule earned in every period: the model there loses less, more cannot be said. Only the live month counts.
+
+Rules now: NIFTY and stocks as in the night (long candles, costs up to 20% of the stop). Crypto: usual and long candles, costs up to 10%, twenty ideas. Commodities: usual and long candles, costs up to 10%, only with the trend of the last hours, without the fifteen ideas that did worst.
+
 ## 31 December 2026, in the night after the first full day
 
 The first full day had 36,540 signals. Together with two smaller live tests and about 190 old trading days (2019 to 2022, NIFTY and seven stocks, real prices of the market but calculated option prices) it showed what can be repaired now.
@@ -9,7 +49,7 @@ The first full day had 36,540 signals. Together with two smaller live tests and 
 | **Costs eat the gain.** Stock options have wide gaps between buyer and seller. On 30 December signals with costs below a tenth of the stop made +0.25 of the planned loss on average, those above 60% made −0.21 (calls and puts weighted equally). All four old periods show the same | Nobody but the first model buys when the costs are more than a fifth of the stop. Such signals are still followed on paper, so this can be checked |
 | **One day can fool the learning.** NIFTY fell on 30 December, so puts made +0.76 and calls −0.52 on average. The model took that for knowledge | In the improved model one day counts at most as much as 500 separate signals, and it wants to see five days before it trades with full size |
 | **Long candles are better, short ones worse,** in all four old periods and on 30 December | The improved model takes only signals of long candles (10, 30 and 120 minutes) |
-| **Bitcoin and Ethereum options lose** in both live tests so far | The improved model leaves them alone. The strategies go on trading them |
+| **Bitcoin and Ethereum options lose** in both live tests so far | The improved model leaves them alone. The strategies go on trading them. (Since the morning they have their own model, see above) |
 | **The busiest hours were missed.** In markets that are open all day, most strategies had used up their signals of the day by the afternoon. From 6 to 10 PM Bitcoin and Ethereum had 32 signals in four hours, from 6 to 10 AM 265 | A strategy may speak again after seven hours |
 
 **The first model goes on unchanged,** with its own account, so that the difference can be seen live.

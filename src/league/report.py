@@ -10,7 +10,7 @@ from . import variants
 from .accounts import CAPITAL, MODEL, MODELS, OWN, POOL, POOLS, Trade
 from .clock import ist
 from .combos import LEAST, NAMED, NAMES, hurdle
-from .engine import CANDLES, DEAR, Engine
+from .engine import DEAR, TASTE, Engine
 from .market import SPEEDS
 from .model import BAR, DAYS, KEYS
 from .strategies import RULES
@@ -184,11 +184,12 @@ def _differ(e: Engine) -> list[str]:
 
 
 def _model_line(e: Engine, who: str) -> str:
-    a, brain, pool = e.accounts[who, "all"], e.brains[who], OWN[who]
+    a, brain, pool, like = e.accounts[who, "all"], e.brains[who], OWN[who], TASTE[who]
     know = (f"It follows a signal if it expects at least {BAR:.0%} of the risk after costs." if brain.ready
-            else f"It has seen {brain.days} of the {DAYS} market days that it needs. Until then it follows only what at least two strategies say within 15 minutes, with half the risk.")
+            else f"It has seen {brain.days} of the {DAYS} market days that it needs. Until then it follows only what at least {WORDS[like.mates + 1]} strategies say within 15 minutes, with half the risk.")
     return (f"**{rs(a.value, False)}** of {rs(CAPITAL, False)} ({rs(a.value - CAPITAL)}), {a.trades} closed trades, {a.won} won, {len(a.open)} open. It learns only from {KIND[pool].replace('Comm', 'comm').replace('Cryp', 'cryp')}. {know} "
-            f"It takes only signals of {' and '.join(CANDLE[s] for s in CANDLES[who])} candles, and none whose costs eat more than {DEAR:.0%} of the stop.")
+            f"It takes only signals of {' and '.join(CANDLE[s] for s in like.candles)} candles{' that go with the trend of the last hours' if like.trend else ''}, and none whose costs eat more than {like.dear:.0%} of the stop."
+            + (f" It follows only these {len(like.ideas)} ideas, chosen for this market on old prices: {', '.join(sorted(title(k) for k in like.ideas))}." if like.ideas else ""))
 
 
 def _holding(a) -> list[str]:

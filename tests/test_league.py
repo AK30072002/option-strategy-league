@@ -569,18 +569,23 @@ def test_short_and_long_candles_are_the_same_prices():
 
 def test_each_kind_of_market_has_its_own_model(played):
     from league.accounts import MODEL, OWN, POOL
-    from league.engine import CANDLES, DEAR
+    from league.engine import DEAR, TASTE
     e = played[-1]
     signals = {f.id: f for f in (*e.finished, *e.following)}
     assert sorted(OWN.values()) == ["commodity", "crypto", "india"] and (MODEL, "all") in e.accounts and not e.model.cap
     for who, pool in OWN.items():
         for t in [t for t in e.trades if t.who == who] + e.accounts[who, "all"].open:
             f = signals.get(t.signal)
-            assert POOL[t.group] == pool and (f is None or f.speed in CANDLES[who]) and t.risk <= 1250.01      # half size until it has seen five days
+            assert POOL[t.group] == pool and (f is None or f.speed in TASTE[who].candles) and t.risk <= 1250.01      # half size until it has seen five days
         assert e.brains[who].cap
     for (who, pool), a in e.accounts.items():
         assert who in MODELS or all(POOL[p.group] == pool for p in a.open)
     assert DEAR == 0.20
+    for who, like in TASTE.items():                                                               # every idea of a list exists and may trade in that market
+        groups = [g for g, p in POOL.items() if p == OWN[who]]
+        assert all(k in RULES and not RULES[k].control and set(groups) & set(RULES[k].groups) for k in like.ideas or ())
+        for t in [t for t in e.trades if t.who == who]:
+            assert not like.ideas or t.rule in like.ideas
 
 
 def test_a_model_learns_only_from_its_own_market():
