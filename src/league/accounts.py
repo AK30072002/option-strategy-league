@@ -1,4 +1,5 @@
-"""Paper accounts. Every strategy has two: ₹50,000 for Indian stocks and indices, ₹50,000 for commodities and crypto. The model has one of ₹50,000 for everything."""
+"""Paper accounts. Every strategy has three, one for each kind of market: NIFTY and stocks, commodities, crypto. Each starts with ₹50,000.
+Each kind of market also has its own model with its own ₹50,000. The first model, one for everything, goes on for comparison."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -10,10 +11,11 @@ RISK = 2_500.0                # at most this much planned loss in one trade
 TOGETHER = 5_000.0            # and this much in all open trades
 DAY_LOSS = 5_000.0            # no new trade today after this loss
 OPEN = 3
-POOL = {"index": "india", "stock": "india", "mcx": "world", "crypto": "world"}
+POOL = {"index": "india", "stock": "india", "mcx": "commodity", "crypto": "crypto"}
+POOLS = ("india", "commodity", "crypto")
 MODEL = "model"
-BETTER = "model 2"             # the improved model, from 31 December 2026. The first one goes on unchanged beside it
-MODELS = (MODEL, BETTER)
+OWN = {f"model {p}": p for p in POOLS}            # since 31 December 2026: a model for each kind of market. The first one goes on unchanged beside them
+MODELS = (MODEL, *OWN)
 
 
 @dataclass(slots=True)

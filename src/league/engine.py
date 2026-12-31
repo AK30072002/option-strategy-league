@@ -9,7 +9,7 @@ from datetime import date
 
 import numpy as np
 
-from .accounts import BETTER, CAPITAL, MODEL, MODELS, POOL, RISK, Account, Position, Trade, opened, pack, selling, unpack
+from .accounts import CAPITAL, MODEL, MODELS, OWN, POOL, POOLS, RISK, Account, Position, Trade, opened, pack, selling, unpack
 from .clock import close_all, is_open, ist, may_enter
 from .combos import WINDOW, Combos, names
 from .market import Bar, Market
@@ -23,6 +23,7 @@ log = logging.getLogger("league")
 ASK = {g: [(k, r, n, f"{k}@{n}" if n else k) for k, r in RULES.items() if g in r.groups for n in range(r.speeds)] for g in POOL}
 DEAR = 0.20                       # since 31 December 2026: nobody but the first model buys when the costs eat more than this part of the stop
 AGAIN = 7 * 3600.0                # and in markets that are open all day long a strategy may speak again after seven hours, not only the next day
+CANDLES = {"model india": (2,), "model commodity": (2,), "model crypto": (2,)}      # what each of these models follows: 0 usual candles, 1 short, 2 long
 PACE = (1.0, 0.6, 2.0)            # how much longer or shorter a trade may last with short and long candles
 COSTS = {"index": 0.0003, "stock": 0.0014, "mcx": 0.0010, "crypto": 0.0008}
 
@@ -54,7 +55,7 @@ class Engine:
         self.clock = clock
         self.markets: dict[str, Market] = {}
         self.of: dict[str, object] = {}                      # market -> its source
-        self.accounts = {(k, p): Account(k, p) for k, r in RULES.items() for p in ("india", "world") if any(POOL[g] == p for g in r.groups)}
+        self.accounts = {(k, p): Account(k, p) for k, r in RULES.items() for p in POOLS if any(POOL[g] == p for g in r.groups)}
         for who in MODELS:
             self.accounts[who, "all"] = Account(who, "all")
         self.own: dict[str, Own] = {}                        # the trades of the signals themselves, three for each: one for every way out
@@ -63,7 +64,8 @@ class Engine:
         self.log: dict[int, list] = {}                       # signal -> its line in the list of the day, with the three results in rupees
         self.deeps: list[list] = []                          # signals of today with at least three others: the material for combinations of four to six
         self.model = Model()                                 # the first one, unchanged, to compare
-        self.better = Model(DAY)
+        self.brains = {who: Model(DAY) for who in OWN}       # one for each kind of market. It learns only from the signals of its own markets
+        self.per: dict[str, dict[str, list[float]]] = {}     # single market -> strategy -> [signals, sum of results, won signals, trades, won trades, rupees, costs] of the finished days
         self.following: list[Followed] = []
         self.finished: list[Followed] = []                   # of today
         self.trades: list[Trade] = []                        # of today; older ones are in the files of their day
@@ -338,7 +340,7 @@ class Engine:
             a = self.accounts[who]
             if a.why_not(f.market):
                 continue
-            brain = self.better if a.who == BETTER else self.model
+            brain = self.brains.get(a.who, self.model)
             got = pick(f, a.cash, a.room() if guess is None or brain.ready else a.room() / 2)
             if not isinstance(got, str) and a.who != MODEL and got.points > DEAR * f.stop:
                 got = "the costs would eat more than a fifth of the stop"
@@ -354,11 +356,11 @@ class Engine:
 
     def _choose(self, now: float, signals: list[tuple[Followed, Signal]], who: str) -> list[tuple[Followed, Signal, float]]:
         """A model's own pick. Until it has learned enough it follows only what several strategies say at the same time, with half the risk.
-        The improved one takes only signals of long candles with small costs, and leaves Bitcoin and Ethereum alone."""
-        a, out, new = self.accounts[who, "all"], [], who == BETTER
-        brain = self.better if new else self.model
+        The model of one kind of market sees only signals of its own markets, with small costs and the candles that suit them."""
+        a, out, pool = self.accounts[who, "all"], [], OWN.get(who)
+        brain, new = self.brains.get(who, self.model), pool is not None
         for f, s in signals:
-            if RULES[f.rule].control or a.why_not(f.market) or (new and (f.speed != 2 or f.group == "crypto" or f.points > DEAR * f.stop)):
+            if RULES[f.rule].control or a.why_not(f.market) or (new and (POOL[f.group] != pool or f.speed not in CANDLES[who] or f.points > DEAR * f.stop)):
                 continue
             if brain.ready:
                 e = brain.score(f.rule, f.group, f.x, f.mates)
@@ -376,21 +378,48 @@ class Engine:
     def end_day(self) -> dict:
         """Results of the day; then the model learns from them. Where an account really held the option, its result counts, not the estimate."""
         money: dict[str, float] = {}
+        by: dict[str, dict[str, float]] = {p: {} for p in POOLS}
         for t in self.trades:
             if t.who not in MODELS:
-                money[t.who] = money.get(t.who, 0.0) + t.net
+                for box in (money, by[POOL[t.group]]):
+                    box[t.who] = box.get(t.who, 0.0) + t.net
         rows = [dict(rule=f.rule, group=f.group, side=f.side, ts=f.ts, x=f.x, mates=f.mates, speed=f.speed, ways=self.ways.get(f.id), r=max(-1.5, min(3.0, self.ways.get(f.id, {}).get("plain", f.r)))) for f in self.finished]
         for f, r in ((f, r) for f, r in zip(self.finished, rows) if not f.speed):
             for box in (self.total.setdefault(f.rule, [0, 0.0, 0]), self.table.setdefault(f.rule, {}).setdefault(f"{f.group}: {f.say}", [0, 0.0, 0])):
                 box[0], box[1], box[2] = box[0] + 1, box[1] + r["r"], box[2] + int(r["r"] > 0)
+            self.count(f.market, f.group, f.rule, [1, r["r"], int(r["r"] > 0), 0, 0, 0.0, 0.0])
+        for t in self.trades:
+            if t.who not in MODELS:
+                self.count(t.market, t.group, t.who, [0, 0.0, 0, 1, int(t.net > 0), t.net, t.costs])
         before = dict(self.model.weight)
         self.model.learn(rows, money)
-        self.better.learn(rows, money)
-        mine, new = [t for t in self.trades if t.who == MODEL], [t for t in self.trades if t.who == BETTER]
-        line = dict(day=str(self.day), signals=len(rows), trades=len(self.trades) - len(mine) - len(new), better=round(sum(t.net for t in new), 2), better_trades=len(new), better_value=round(self.accounts[BETTER, "all"].value, 2), money={k: round(v, 2) for k, v in money.items()}, model=round(sum(t.net for t in mine), 2), model_trades=len(mine),
+        markets = {}
+        for who, pool in OWN.items():
+            old = dict(self.brains[who].weight)
+            mine, theirs = [r for r in rows if POOL[r["group"]] == pool], [t for t in self.trades if t.who not in MODELS and POOL[t.group] == pool]
+            self.brains[who].learn(mine, by[pool])
+            own = [t for t in self.trades if t.who == who]
+            markets[pool] = dict(signals=len(mine), trades=len(theirs), won=sum(t.net > 0 for t in theirs), money={k: round(v, 2) for k, v in by[pool].items()}, model=round(sum(t.net for t in own), 2), model_trades=len(own),
+                                 value=round(self.accounts[who, "all"].value, 2), before={k: round(v, 3) for k, v in old.items()}, weight={k: round(v, 3) for k, v in self.brains[who].weight.items()})
+        mine = [t for t in self.trades if t.who == MODEL]
+        line = dict(day=str(self.day), signals=len(rows), trades=sum(t.who not in MODELS for t in self.trades), markets=markets, money={k: round(v, 2) for k, v in money.items()}, model=round(sum(t.net for t in mine), 2), model_trades=len(mine),
                     value=round(self.accounts[MODEL, "all"].value, 2), weight={k: round(v, 3) for k, v in self.model.weight.items()}, before={k: round(v, 3) for k, v in before.items()})
         self.history.append(line)
         return line
+
+    def count(self, market: str, group: str, rule: str, more: list[float]) -> None:
+        box = self.per.setdefault("stocks" if group == "stock" else market, {}).setdefault(rule, [0, 0.0, 0, 0, 0, 0.0, 0.0])
+        for i, v in enumerate(more):
+            box[i] += v
+
+    def so_far(self) -> dict[str, dict[str, list[float]]]:
+        """The same as `per`, with the trades of today."""
+        out = {m: {k: list(v) for k, v in x.items()} for m, x in self.per.items()}
+        for t in self.trades:
+            if t.who not in MODELS:
+                box = out.setdefault("stocks" if t.group == "stock" else t.market, {}).setdefault(t.who, [0, 0.0, 0, 0, 0, 0.0, 0.0])
+                box[3], box[4], box[5], box[6] = box[3] + 1, box[4] + int(t.net > 0), box[5] + t.net, box[6] + t.costs
+        return out
 
     def new_day(self, now: float) -> None:
         self.combos.new_day(self.day)
@@ -408,7 +437,7 @@ class Engine:
 
     # -- remembering ------------------------------------------------------------------------------------------------
     def pack(self) -> dict:
-        return dict(version=4, day=str(self.day), began=self.began, next=self.next, accounts=[pack(a) for a in self.accounts.values()], model=self.model.pack(), better=self.better.pack(), own=[asdict(o) for o in self.own.values()], combos=self.combos.pack(), ways=[[k, v] for k, v in self.ways.items()],
+        return dict(version=5, day=str(self.day), began=self.began, next=self.next, accounts=[pack(a) for a in self.accounts.values()], model=self.model.pack(), brains={k: m.pack() for k, m in self.brains.items()}, per=self.per, own=[asdict(o) for o in self.own.values()], combos=self.combos.pack(), ways=[[k, v] for k, v in self.ways.items()],
                     log=list(self.log.values()), deeps=self.deeps,
                     following=[asdict(f) for f in self.following], finished=[asdict(f) for f in self.finished], trades=[asdict(t) for t in self.trades], points=self.points,
                     fired=[[*k, v] for k, v in self.fired.items()], history=self.history, table=self.table, total=self.total, said=dict(self.said))
@@ -420,7 +449,8 @@ class Engine:
             if (a.who, a.pool) in self.accounts:
                 self.accounts[a.who, a.pool] = a
         self.model = Model.unpack(d["model"])
-        self.better = Model.unpack(d["better"]) if "better" in d else self.model.calmer(DAY)
+        self.brains |= {k: Model.unpack(x) for k, x in d.get("brains", {}).items() if k in self.brains}
+        self.per = d.get("per", {})
         if d["version"] > 1:
             self.combos = Combos.unpack(d["combos"])
         if d["version"] == 2:                                # until 29 December 2026, 10 PM: one way out for each signal

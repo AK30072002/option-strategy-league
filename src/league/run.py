@@ -19,11 +19,13 @@ from datetime import time as clock
 from pathlib import Path
 
 from . import report
+from .accounts import POOL, POOLS
 from .clock import CLOSES, IST, OPENS, at, is_open, is_open_day, ist
 from .data import Crypto, India, Refused, nearest, token
 from .engine import Engine
 from .model import KEYS
 from .news import News
+from .split import kind, split
 
 log = logging.getLogger("league")
 OUT = Path("out")                      # the working copy of the branch `results`
@@ -44,24 +46,26 @@ def part_end(now: float) -> float:
 
 
 def load(e: Engine, out: Path) -> bool:
-    new, old = out / "state.json.xz", out / "state.json.gz"
-    if new.exists():
-        e.unpack(json.loads(lzma.decompress(new.read_bytes())))
-    elif old.exists():
-        e.unpack(json.loads(gzip.decompress(old.read_bytes())))
-    return new.exists() or old.exists()
+    f = out / "state.json.xz"
+    if f.exists():
+        d = json.loads(lzma.decompress(f.read_bytes()))
+        e.unpack(d)
+        if d["version"] < 5:
+            split(e, d, out)
+    return f.exists()
 
 
 def save(e: Engine, out: Path, now: float, state: dict[str, str], last: str, running: bool = True, deep: bool = True) -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "README.md").write_text(report.front(e, now, state, last, running), encoding="utf-8")
+    for pool, name in report.PAGES.items():
+        (out / name).write_text(report.page(e, now, pool), encoding="utf-8")
     if not deep:
         return
     raw = lzma.compress(json.dumps(e.pack(), separators=(",", ":"), default=lambda o: o.item()).encode(), preset=1)
     tmp = out / "state.tmp"
     tmp.write_bytes(raw)
     tmp.replace(out / "state.json.xz")
-    (out / "state.json.gz").unlink(missing_ok=True)
 
 
 def push(out: Path, now: float, tries: int = 4) -> bool:
@@ -291,9 +295,9 @@ class Runner:
             self.counted, old = now, self.out / "together.jsonl.gz"
             rows = [json.loads(x) for x in gzip.decompress(old.read_bytes()).splitlines()] if old.exists() else []
             rows += self.e.deeps
-            must = {p: [k.split("|")[1] for k in c.named if k.startswith(p) and k.count("+") > 2] for p in ("india", "world")}
+            must = {p: [k.split("|")[1] for k in c.named if k.startswith(p + "|") and k.count("+") > 2] for p in POOLS}
             b.unlink(missing_ok=True)
-            a.write_text(json.dumps(dict(names=KEYS, must=must, rows={p: [r[:-1] for r in rows if r[-1] == p] for p in ("india", "world")})))
+            a.write_text(json.dumps(dict(names=KEYS, must=must, rows={p: [r[:-1] for r in rows if POOL[kind(r[1])] == p] for p in POOLS})))
             self.count = subprocess.Popen([sys.executable, "-m", "league.deep", str(a), str(b)])
 
     def keep(self, now: float, deep: bool = False) -> None:

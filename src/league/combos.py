@@ -1,11 +1,11 @@
-"""Combinations of two to six strategies (four to six are counted in deep.py) and the strategies in all their forms, each with its own paper money (₹50,000 for India, ₹50,000 for commodities and crypto).
+"""Combinations of two to six strategies (four to six are counted in deep.py) and the strategies in all their forms, each with its own paper money: ₹50,000 for each kind of market (NIFTY and stocks, commodities, crypto).
 
 A combination gives a signal when all its strategies want the same side of the same market within 15 minutes. The last one to speak gives the entry,
 the stop and the target. The trade is a real option of that moment, bought at the asking price and sold at the bid, with all charges.
 
 There are millions of combinations. Some of them will look wonderful by luck alone, so two things are written down before the first of them trades:
 - A result counts as more than luck only if it is further from zero than the best of so many worthless combinations would be (`hurdle`).
-- On the evening of 12 January the best twenty are named. From then on they are counted anew, on days that had no part in choosing them."""
+- On the evening of 12 January the best ten of each kind of market are named. From then on they are counted anew, on days that had no part in choosing them."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -13,10 +13,11 @@ from datetime import date
 from itertools import combinations
 from math import log, sqrt
 
-from .accounts import CAPITAL, DAY_LOSS, OPEN, TOGETHER
+from .accounts import CAPITAL, DAY_LOSS, OPEN, POOLS, TOGETHER
 
 WINDOW = 900.0                # seconds within which all must have spoken
 NAMED = date(2027, 1, 12)
+NAMES = 10                    # so many strategies and so many combinations for each kind of market
 LEAST = 20                    # trades before a combination is looked at
 
 
@@ -73,7 +74,7 @@ class Combos:
         self.seen: dict[str, int] = {}                       # how many of each size have traded often enough to be counted
         self.full = True
         self.today: dict[str, list[float]] = {}             # result and trades of today
-        self.named: dict[str, list[float]] = {}             # the twenty of 12 January: result, trades, won, sum of r, sum of squares at that moment
+        self.named: dict[str, list[float]] = {}             # those of 12 January: result, trades, won, sum of r, sum of squares at that moment
 
     def buy(self, trade: str, pool: str, keys: list[str], market: str, risk: float, paid: float) -> int:
         got = []
@@ -98,28 +99,31 @@ class Combos:
     def new_day(self, day: date) -> None:
         """`day` is the day that ends now."""
         if day >= NAMED and not self.named:
-            for kind in ("form", "combination"):
-                self.named |= {k: [p.done, p.trades, p.won, p.r, p.rr] for k, p in self.best(20, kind)}
+            for pool in POOLS:
+                for kind in ("form", "combination"):
+                    self.named |= {k: [p.done, p.trades, p.won, p.r, p.rr] for k, p in self.best(NAMES, kind, pool=pool)}
         for p in self.purses.values():
             p.day = 0.0
         self.today = {}
 
-    def every(self, kind: str | int = ""):
-        """All results: of one size of combination (2 to 6), of the "form"s of single strategies, of every "combination", or all."""
+    def every(self, kind: str | int = "", pool: str = ""):
+        """All results, or those of one kind of market: of one size of combination (2 to 6), of the "form"s of single strategies, of every "combination", or all."""
         for k, p in self.purses.items():
+            if pool and not k.startswith(pool + "|"):
+                continue
             size = k.count("+") + 1
             if not kind or kind == size > 1 or (kind == "form" and size == 1) or (kind == "combination" and size > 1):
                 yield k, p
         for k, x in self.deep.items():
-            if not kind or kind == "combination" or kind == k.count("+") + 1:
+            if (not pool or k.startswith(pool + "|")) and (not kind or kind == "combination" or kind == k.count("+") + 1):
                 yield k, Purse(*x)
 
-    def best(self, n: int, kind: str | int = "", least: int = LEAST) -> list[tuple[str, Purse]]:
-        x = [(k, p) for k, p in self.every(kind) if p.trades >= least]
+    def best(self, n: int, kind: str | int = "", least: int = LEAST, pool: str = "") -> list[tuple[str, Purse]]:
+        x = [(k, p) for k, p in self.every(kind, pool) if p.trades >= least]
         return sorted(x, key=lambda kp: (-round(kp[1].sure, 6), kp[0]))[:n]
 
-    def count(self, kind: str | int = "", least: int = 1) -> int:
-        return sum(p.trades >= least for _, p in self.every(kind))
+    def count(self, kind: str | int = "", least: int = 1, pool: str = "") -> int:
+        return sum(p.trades >= least for _, p in self.every(kind, pool))
 
     def since(self, k: str) -> Purse:
         """The result of a named one after it was named."""

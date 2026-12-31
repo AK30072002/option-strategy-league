@@ -1,5 +1,6 @@
 import gzip
 import json
+import lzma
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 
@@ -10,7 +11,7 @@ from sim import Sim
 from league import data, report
 from league.accounts import CAPITAL, MODEL, MODELS, Account, opened, selling
 from league.clock import IST, at, close_all, is_open, may_enter, new_york, session
-from league.engine import Engine
+from league.engine import Engine, Followed
 from league.market import Bar, Frame, Market, volume_by_price
 from league.model import FACTS, KEYS, Model
 from league.news import News, tone
@@ -314,7 +315,7 @@ def test_the_end_of_a_day(played, tmp_path):
     assert csv.count("\n") == n + 1 and "Weight before" in page and e.model.weight != before and e.model.days == 1 and e.model.seen > 50
     assert not e.trades and not e.finished and all(a.day == 0 for a in e.accounts.values()) and e.day == DAY + timedelta(days=1)
     front = report.front(e, sim.now, {"India": "ok"}, "29 Jan 2027")
-    assert "Day by day" in front and "The improved model, since" in front and "The first model" in front and "Coin flip" in front and "None" not in front
+    assert "Day by day" in front and "Three kinds of market, kept apart" in front and "The first model" in front and "Coin flip" in front and "None" not in front
     assert e.history[-1]["money"] and sum(e.history[-1]["money"].values()) == pytest.approx(sum(a.done for a in e.accounts.values() if a.who not in MODELS), abs=0.5)
 
 
@@ -485,17 +486,17 @@ def test_luck_among_many():
     assert p.sure > hurdle(2000)
 
 
-def test_the_twenty_are_named_once_and_counted_anew():
+def test_the_best_of_each_market_are_named_once_and_counted_anew():
     from league.combos import NAMED, Combos
     c = Combos()
     for i in range(30):
         for n in range(25):
-            c.buy(str(i * 100 + n), "india", [f"orb15+x{i}"], "NIFTY", 2000.0, 10000.0)
+            c.buy(str(i * 100 + n), "india" if i % 2 else "crypto", [f"orb15+x{i}"], "NIFTY", 2000.0, 10000.0)
             c.close(str(i * 100 + n), 100.0 * i - 500 + n, 2000.0)
     c.new_day(NAMED - timedelta(days=1))
     assert not c.named
     c.new_day(NAMED)
-    assert len(c.named) == 20 and all(c.since(k).trades == 0 for k in c.named)
+    assert len(c.named) == 20 and sum(k.startswith("crypto|") for k in c.named) == 10 and all(c.since(k).trades == 0 for k in c.named)
     k = next(iter(c.named))
     c.buy("99999", "india", [k.split("|")[1]], "NIFTY", 2000.0, 10000.0)
     c.close("99999", -700.0, 2000.0)
@@ -566,22 +567,68 @@ def test_short_and_long_candles_are_the_same_prices():
     assert max(b.h for b in one) == m.f10.bars[-1].h and abs(sum(b.v for b in one) - m.f10.bars[-1].v) < 1e-6
 
 
-def test_the_improved_model_stands_beside_the_first(played):
-    from league.accounts import BETTER, MODEL
-    from league.engine import DEAR
+def test_each_kind_of_market_has_its_own_model(played):
+    from league.accounts import MODEL, OWN, POOL
+    from league.engine import CANDLES, DEAR
     e = played[-1]
     signals = {f.id: f for f in (*e.finished, *e.following)}
-    a = e.accounts[BETTER, "all"]
-    took = [t for t in e.trades if t.who == BETTER] + a.open
-    for t in took:
-        f = signals.get(t.signal)
-        assert t.group != "crypto" and (f is None or f.speed == 2) and t.risk <= 1250.01          # half size until it has seen five days
-    assert (MODEL, "all") in e.accounts and e.better.cap and not e.model.cap
-    for t in e.combos.holders:                                                                    # nobody holds a trade whose costs are too large
-        o = e.own[t]
-        q = [x for x in e.log.values() if x[0] == int(t.rstrip("qr"))]
-        assert q and o.risk > 0
+    assert sorted(OWN.values()) == ["commodity", "crypto", "india"] and (MODEL, "all") in e.accounts and not e.model.cap
+    for who, pool in OWN.items():
+        for t in [t for t in e.trades if t.who == who] + e.accounts[who, "all"].open:
+            f = signals.get(t.signal)
+            assert POOL[t.group] == pool and (f is None or f.speed in CANDLES[who]) and t.risk <= 1250.01      # half size until it has seen five days
+        assert e.brains[who].cap
+    for (who, pool), a in e.accounts.items():
+        assert who in MODELS or all(POOL[p.group] == pool for p in a.open)
     assert DEAR == 0.20
+
+
+def test_a_model_learns_only_from_its_own_market():
+    from league.model import DAY as CAP
+    e = Engine(lambda: ts(DAY, 12))
+    x = [0.0] * len(FACTS)
+    def signal(i, rule, market, group, r):
+        return Followed(i, rule, market, group, 1, ts(DAY, 10, i % 60), 100, 1, 2, 0, 0.1, x, "no trend", r, 0)
+    good, bad = KEYS[0], KEYS[1]
+    e.finished = [signal(i, good, "GOLDM", "mcx", 1.0) for i in range(60)] + [signal(i + 100, good, "BTC", "crypto", -1.0) for i in range(60)] + [signal(i + 200, bad, "BTC", "crypto", 1.0) for i in range(60)]
+    line = e.end_day()
+    gold, coin, india = (e.brains[f"model {p}"] for p in ("commodity", "crypto", "india"))
+    assert gold.expect(good, "mcx", x)[0] > 0.1 > 0 > coin.expect(good, "crypto", x)[0] and coin.expect(bad, "crypto", x)[0] > 0.1
+    assert (gold.days, coin.days, india.days, gold.seen, coin.seen) == (1, 1, 0, 60, 120) and gold.cap == CAP       # closed markets: the day does not count
+    assert line["markets"]["commodity"]["signals"] == 60 and e.per["GOLDM"][good][:3] == [60, 60.0, 60] and e.per["BTC"][good][1] == -60
+
+
+def test_the_old_shared_accounts_are_taken_apart(played, tmp_path):
+    """31 December 2026: until then commodities and crypto had one account for each strategy."""
+    from league.accounts import OWN
+    e = played[-1]
+    d = json.loads(json.dumps(e.pack(), default=lambda o: o.item()))
+    d["version"], d["better"] = 4, d["brains"]["model india"]
+    del d["brains"], d["per"]
+    world_, keep_ = {}, []
+    for a in d["accounts"]:
+        if a["who"] in OWN:
+            continue
+        if a["pool"] in ("commodity", "crypto"):
+            w = world_.setdefault(a["who"], dict(who=a["who"], pool="world", cash=50_000.0, done=0.0, trades=0, won=0, costs=0.0, day=0.0, open=[]))
+            for k in ("done", "trades", "won", "costs", "day"):
+                w[k] += a[k]
+            w["cash"] += a["cash"] - 50_000
+            w["open"] += [p | {"pool": "world"} for p in a["open"]]
+        else:
+            keep_.append(a)
+    d["accounts"] = [*keep_, *world_.values()]
+    for t in d["trades"]:
+        t["pool"] = "world" if t["pool"] in ("commodity", "crypto") else t["pool"]
+    (tmp_path / "state.json.xz").write_bytes(lzma.compress(json.dumps(d).encode()))
+    n = Engine(e.clock)
+    assert load(n, tmp_path)
+    for k, a in n.accounts.items():
+        if k[0] not in OWN:
+            b = e.accounts[k]
+            assert (a.trades, a.won, len(a.open)) == (b.trades, b.won, len(b.open)) and a.done == pytest.approx(b.done) and a.cash == pytest.approx(b.cash) and a.day == pytest.approx(b.day)
+    assert not any(k.startswith("world") for k in n.combos.purses) and all(not n.brains[w].seen for w in ("model commodity", "model crypto"))
+    assert "Gold" in report.page(n, e.clock(), "commodity") and "None" not in report.page(n, e.clock(), "commodity")
 
 
 def test_one_day_cannot_dominate_the_improved_model():

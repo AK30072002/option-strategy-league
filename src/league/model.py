@@ -26,8 +26,8 @@ FORGET = 0.97                 # yesterday counts a little more than the day befo
 LEARNED = 600                 # finished signals before it trades on its own judgement
 CAREFUL = 0.6                 # how much a doubtful expectation is lowered
 PAIR = 40.0                   # as if a pair of strategies had been seen so often with nothing special about it
-DAY = 500.0                   # the improved model: one day never counts more than so many separate signals, however many there were
-DAYS = 5                      # and it wants to have seen so many days
+DAY = 500.0                   # the models of the single markets: one day never counts more than so many separate signals, however many there were
+DAYS = 5                      # and they want to have seen so many days on which their own markets were open
 BAR = 0.08                    # it follows a signal only if it expects at least this much of the risk after costs
 
 
@@ -120,6 +120,8 @@ class Model:
     def learn(self, results: list[dict], money: dict[str, float]) -> None:
         """Once after each day. `results` are finished signals (rule, group, side, ts, x, r); `money` is the day's result of each strategy in rupees."""
         rows = [r for r in results if r["rule"] in self.weight]
+        if self.cap and not rows:                         # its markets were closed: such a day does not count
+            return
         self.a = PRIOR * np.eye(SIZE) + FORGET * (self.a - PRIOR * np.eye(SIZE))
         self.b *= FORGET
         crowd = Counter((r["rule"], r["group"], r["side"], int(r["ts"] // 1800)) for r in rows)      # many stocks at once are one event, not many
@@ -145,14 +147,17 @@ class Model:
                 for k in r.get("mates") or ():
                     p = self.pairs.setdefault("+".join(sorted((r["rule"], k))), [0.0, 0.0])
                     p[0], p[1] = p[0] + float(u * d), p[1] + float(u)
+        self.reward(money)
+        self.seen += len(rows)
+        self.days += 1
+        self._solve()
+
+    def reward(self, money: dict[str, float]) -> None:
         for k in self.weight:
             if k in money:
                 self.weight[k] *= float(np.exp(0.3 * clip(money[k] / 2500)))
         mean = sum(self.weight.values()) / len(self.weight)
         self.weight = {k: float(clip(v / mean, 0.05, 10)) for k, v in self.weight.items()}
-        self.seen += len(rows)
-        self.days += 1
-        self._solve()
 
     def calmer(self, cap: float) -> "Model":
         """The same knowledge, as if no day had counted more than `cap`. Good for the start, when one single day has taught nearly everything."""
