@@ -217,6 +217,13 @@ def test_day_limit():
     a = Account("x", "india")
     a.day = -5_000
     assert "limit" in a.why_not("M")
+    a.day = -4_981                     # on 31 December this account still bought 1 lot with 19 rupees at risk
+    assert "limit" in a.why_not("M")
+    a.day = -3_900
+    assert a.why_not("M") == "" and a.room() == 1_100
+    a.day = 0
+    a.open = [opened(1, "x", "india", "x", "A", "stock", 1, Choice(Contract("k", "k", True, 100, 1e12, "nse", 10, 10), 2, 5.0, risk, 200, 1, .5, .2), 100, 1, 2, 60, 0, "", 1) for risk in (2_400, 1_700)]
+    assert "enough risk" in a.why_not("M")
 
 
 # -- fixed rules -----------------------------------------------------------------------------------------------------------

@@ -35,18 +35,14 @@ So:
 
 What this exam does not show: the same setting run twice with other ideas beside it already differs by some ₹15,000, so the smaller differences above mean nothing. NIFTY and stocks were tested without Bank NIFTY, so "two markets" could not speak there, and the expiry ideas not at all, because there are no old option chains. **In most periods the models won between 30 and 45 of 100 trades.** More ideas do not make a system that wins nine times out of ten.
 
-## 31 December 2026, late evening: no more tiny Bitcoin and Ethereum trades
+## 31 December 2026, late evening: no more tiny trades
 
-A trade was closed at its stop with a loss of ₹6 instead of about ₹2,200. The loss was calculated correctly, the size was wrong: 1 lot instead of about 170.
+A Bitcoin trade was closed at its stop with a loss of ₹6 instead of about ₹2,300. The loss was calculated correctly, the size was wrong: 1 lot instead of about 170. There were two reasons, each behind about half of the 106 small trades in Bitcoin and Ethereum (planned loss below ₹1,000, of 496):
 
-**The reason:** Delta India's list of option prices names only the best seller, and that one often offers a single lot. The program took this for everything that is on offer. It bought 1 lot although others waited just behind.
+- **Only the best seller was seen.** Delta India's list of option prices names only the best seller, and that one sometimes offers a single lot. The program took this for everything that is on offer, although others waited just behind. This was the trade with ₹6. Since 9:52 PM up to twenty buyers and sellers of each option are read. The program buys from sellers up to 3% above the best price, and if they offer less than half of what the account wants, there is no trade.
+- **Only a few rupees were left under the loss limit of the day.** An account that had lost ₹4,981 of its ₹5,000 bought one more lot with ₹19 at risk. Since 11:40 PM there is no new trade when less than ₹1,000 is left under the limit of the day, or under the ₹5,000 for all open trades together.
 
-**How often:** 91 of 446 trades of the strategies in Bitcoin and Ethereum planned a loss of less than ₹1,000, 24 of them less than ₹50. India and commodities were not affected, there the program always saw five sellers.
-
-**What is different now**
-- For Bitcoin and Ethereum options the program reads up to twenty buyers and sellers of each option, for buying and for selling.
-- It buys only from sellers up to 3% above the best price. If they offer less than half of what the account wants, there is no trade.
-- The old trades stay as they are. Their share in the results is small, because their amounts were small.
+The second rule holds for all accounts and markets. The old trades stay as they are. Together the 106 small ones lost ₹4,699.
 
 ## 31 December 2026, 10 PM: two new ideas and a signal feed
 

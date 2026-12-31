@@ -11,6 +11,7 @@ RISK = 2_500.0                # at most this much planned loss in one trade
 TOGETHER = 5_000.0            # and this much in all open trades
 DAY_LOSS = 5_000.0            # no new trade today after this loss
 OPEN = 3
+LEAST = 1_000.0               # with less than this left under a limit there is no trade: one with a few rupees at risk shows nothing
 POOL = {"index": "india", "stock": "india", "mcx": "commodity", "crypto": "crypto"}
 POOLS = ("india", "commodity", "crypto")
 MODEL = "model"
@@ -101,9 +102,9 @@ class Account:
             return "already in this market"
         if len(self.open) >= OPEN:
             return f"{OPEN} trades are open"
-        if self.day <= -DAY_LOSS:
+        if self.day <= LEAST - DAY_LOSS:
             return "the loss limit of the day is reached"
-        if sum(p.risk for p in self.open) >= TOGETHER - 250:
+        if sum(p.risk for p in self.open) > TOGETHER - LEAST:
             return "enough risk is open"
         return "" if self.cash > 2_000 else "too little money is left"
 
