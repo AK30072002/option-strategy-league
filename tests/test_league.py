@@ -311,7 +311,7 @@ def test_the_end_of_a_day(played, tmp_path):
     n, before = len(e.trades), dict(e.model.weight)
     save(e, tmp_path, sim.now, {"India": "ok"}, "29 Jan 2027")
     close_day(e, tmp_path, ts(DAY + timedelta(days=1), 0))
-    page, csv = (tmp_path / "days" / "2026-12-30.md").read_text(), (tmp_path / "trades.csv").read_text()
+    page, csv = (tmp_path / "days" / "2026-12-30.md").read_text(), (tmp_path / "trades" / "2026-12.csv").read_text()
     assert csv.count("\n") == n + 1 and "Weight before" in page and e.model.weight != before and e.model.days == 1 and e.model.seen > 50
     assert not e.trades and not e.finished and all(a.day == 0 for a in e.accounts.values()) and e.day == DAY + timedelta(days=1)
     front = report.front(e, sim.now, {"India": "ok"}, "29 Jan 2027")
@@ -417,6 +417,29 @@ def test_what_did_not_answer_at_the_start_is_tried_again(tmp_path, monkeypatch):
     assert not r.e.markets and r.state["Without history"] == "2 markets"
     r.again(0.0)
     assert set(r.e.markets) == {"BTC", "ETH"} and "Without history" not in r.state and not r.missing
+
+
+def test_commodity_hours_on_holidays():
+    new_year, holi, normal = date(2027, 1, 1), date(2027, 3, 22), date(2027, 1, 4)
+    assert is_open("mcx", ts(new_year, 16, 59)) and not is_open("mcx", ts(new_year, 17)) and close_all("mcx", ts(new_year, 12)) == ts(new_year, 16, 50) and not may_enter("mcx", ts(new_year, 16, 20))
+    assert not is_open("mcx", ts(holi, 16, 59)) and is_open("mcx", ts(holi, 17)) and may_enter("mcx", ts(holi, 17, 5)) and session("mcx", ts(holi, 18))[1] == ts(holi, 17)
+    assert is_open("mcx", ts(normal, 9)) and is_open("mcx", ts(normal, 23, 29)) and close_all("mcx", ts(normal, 12)) == ts(normal, 23, 20)
+    assert is_open("stock", ts(new_year, 10)) and not is_open("stock", ts(holi, 10)) and not is_open("mcx", ts(date(2027, 3, 26), 18))
+
+
+def test_the_count_of_large_combinations_keeps_within_its_room(monkeypatch):
+    """After months the list is long. Then only the most frequent ones are carried on, and never more than fit."""
+    import random
+
+    from league import deep
+    random.seed(4)
+    names = [f"s{i}" for i in range(16)]
+    rows = [[i, f"M{i % 9}", 100.0 * i, 100.0 * i + 50, 1000.0, 5000.0, random.uniform(-1000, 1500), i // 40, names[i % 16], random.sample([n for n in names if n != names[i % 16]], 7)] for i in range(1500)]
+    everything = deep.search(rows, names, [])
+    monkeypatch.setattr(deep, "ROOM", 600 * 188)
+    some = deep.search(rows, names, ["s0+s1+s2+s3"])
+    assert everything["full"] and not some["full"] and 0 < len(some["best"]) < len(everything["best"]) and "s0+s1+s2+s3" in some["best"]
+    assert all(v == everything["best"][k] for k, v in some["best"].items())
 
 
 def test_a_fault_at_midnight_does_not_end_the_month(tmp_path, monkeypatch):

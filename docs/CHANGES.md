@@ -1,4 +1,12 @@
-# What was changed during the month, and why
+# What was changed during the test, and why
+
+## 31 December 2026, in the evening: six months instead of one
+
+The test runs until 29 June 2027. All accounts, trades and lessons so far stay as they are; no rule of a strategy or model was changed. What six months needed:
+
+- **Commodity hours:** on 1 January the MCX closes at 5 PM. On 10 and 22 March, 14, 15 and 19 April, 17 May and 16 June it opens only at 5 PM.
+- **The hourly count of combinations of four to six** would have needed more memory than the computer has after some months. It now carries on only as many as fit, the most frequent first.
+- **The list of trades** is one file for each month, in the folder `trades`.
 
 ## 31 December 2026, in the morning: three kinds of market, kept apart
 

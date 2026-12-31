@@ -1,4 +1,4 @@
-"""Runs the month in parts, because a computer of GitHub stops after six hours. What must be remembered travels through the branch `results`."""
+"""Runs the test in parts, because a computer of GitHub stops after six hours. What must be remembered travels through the branch `results`."""
 from __future__ import annotations
 
 import argparse
@@ -19,13 +19,13 @@ from datetime import time as clock
 from pathlib import Path
 
 from . import report
-from .accounts import POOL, POOLS
-from .clock import CLOSES, IST, OPENS, at, is_open, is_open_day, ist
+from .accounts import POOLS
+from .clock import IST, at, hours, is_open, is_open_day, ist
 from .data import Crypto, India, Refused, nearest, token
 from .engine import Engine
 from .model import KEYS
 from .news import News
-from .split import kind, split
+from .split import split
 
 log = logging.getLogger("league")
 OUT = Path("out")                      # the working copy of the branch `results`
@@ -52,6 +52,10 @@ def load(e: Engine, out: Path) -> bool:
         e.unpack(d)
         if d["version"] < 5:
             split(e, d, out)
+    old = out / "trades.csv"
+    if old.exists():                                       # one file for each month since 31 December, or it would grow too large
+        (out / "trades").mkdir(exist_ok=True)
+        old.replace(out / "trades" / "2026-12.csv")
     return f.exists()
 
 
@@ -90,13 +94,14 @@ def close_day(e: Engine, out: Path, now: float) -> None:
     """At midnight in India: the page of the day, the list of trades, and the lesson for the model."""
     try:
         line = e.end_day()
-    except Exception as x:  # noqa: BLE001 the month goes on without this lesson
+    except Exception as x:  # noqa: BLE001 the test goes on without this lesson
         e._wrong("the end of the day", x)
         e.new_day(now)
         return
     (out / "days").mkdir(parents=True, exist_ok=True)
     (out / "days" / f"{line['day']}.md").write_text(report.day_page(e, line), encoding="utf-8")
-    f = out / "trades.csv"
+    (out / "trades").mkdir(exist_ok=True)
+    f = out / "trades" / f"{line['day'][:7]}.csv"
     f.write_text((f.read_text(encoding="utf-8") if f.exists() else report.HEAD) + report.rows(e.trades), encoding="utf-8")
     (out / "strategies.csv").write_text(report.small_rows(e, "form"), encoding="utf-8")
     (out / "combinations.csv").write_text(report.small_rows(e, "combination"), encoding="utf-8")
@@ -186,7 +191,7 @@ class Runner:
     def _soon(self, group: str, now: float) -> bool:
         """Is this group open at some time of this part?"""
         d = ist(now).date()
-        return any(is_open_day(group, x) and at(x, OPENS[group]) < self.until and at(x, CLOSES[group]) > now for x in (d, d + timedelta(days=1)))
+        return any(is_open_day(group, x) and at(x, hours(group, x)[0]) < self.until and at(x, hours(group, x)[3]) > now for x in (d, d + timedelta(days=1)))
 
     # -- beside the prices ------------------------------------------------------------------------------
     def _beside(self) -> None:
@@ -293,11 +298,9 @@ class Runner:
             self.count = None
         elif now - self.counted >= HOUR:
             self.counted, old = now, self.out / "together.jsonl.gz"
-            rows = [json.loads(x) for x in gzip.decompress(old.read_bytes()).splitlines()] if old.exists() else []
-            rows += self.e.deeps
             must = {p: [k.split("|")[1] for k in c.named if k.startswith(p + "|") and k.count("+") > 2] for p in POOLS}
             b.unlink(missing_ok=True)
-            a.write_text(json.dumps(dict(names=KEYS, must=must, rows={p: [r[:-1] for r in rows if POOL[kind(r[1])] == p] for p in POOLS})))
+            a.write_text(json.dumps(dict(names=KEYS, must=must, old=str(old), today=self.e.deeps)))          # the long list is read there, not here beside the prices
             self.count = subprocess.Popen([sys.executable, "-m", "league.deep", str(a), str(b)])
 
     def keep(self, now: float, deep: bool = False) -> None:
@@ -310,7 +313,7 @@ class Runner:
 
 def main() -> None:
     p = argparse.ArgumentParser(prog="league", description="Fixed-rule option strategies on one live data flow, with paper money")
-    p.add_argument("--last", default="2027-01-29", help="last day, in India")
+    p.add_argument("--last", default="2027-06-29", help="last day, in India")
     p.add_argument("--minutes", type=float, default=0, help="only so many minutes, for a rehearsal")
     p.add_argument("--out", default=str(OUT))
     p.add_argument("--send", action="store_true", help="send the results to the branch `results`")
@@ -319,7 +322,7 @@ def main() -> None:
     last, now = datetime.fromisoformat(a.last).replace(hour=23, minute=59, tzinfo=IST).timestamp(), time.time()
     again = lambda x: Path(os.environ["GITHUB_OUTPUT"]).open("a").write(f"again={x}\n") if os.environ.get("GITHUB_OUTPUT") else None  # noqa: E731
     if now >= last:
-        print("The month is over.")
+        print("The test is over.")
         return
     if not a.minutes:
         again("yes")

@@ -1,7 +1,7 @@
 """The strategies. Each one is a fixed rule: the same prices always give the same answer. No chance, no AI, no hidden settings.
 
 A strategy looks at one market and answers with a side, a stop, a target and how long it may take, or with nothing. It never sees the results
-of the others. The ideas come from public places (docs/SOURCES.md); the exact rules are our own reading of them and stay as they are all month."""
+of the others. The ideas come from public places (docs/SOURCES.md); the exact rules are our own reading of them and stay as they are for the whole test."""
 from __future__ import annotations
 
 from collections.abc import Callable

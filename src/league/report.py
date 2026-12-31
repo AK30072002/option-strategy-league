@@ -242,10 +242,10 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
     m, x, held = e.accounts[MODEL, "all"], _sums(e), sum(len(a.open) for a in e.accounts.values())
     coin = next((r for r in x if r["control"]), None)
     real = [r for r in x if not r["control"]]
-    out = ["# Option strategy league: one month on live prices with paper money", "",
+    out = ["# Option strategy league: six months on live prices with paper money", "",
            f"Written {ist(now):%d %b %Y %H:%M}, India time. Began {ist(e.began):%d %b %H:%M}, runs until {last_day}. **Paper money only. Options are only bought, never sold short.**", ""]
     if not running:
-        out += ["**The month is over.**", ""]
+        out += ["**The test is over.**", ""]
     per, rows = e.so_far(), []
     for who, pool in OWN.items():
         a, y = e.accounts[who, "all"], {k: v for k, v in _pool_rows(per, pool).items() if k in KEYS}
@@ -259,7 +259,7 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
             f"- {sum(r['total'] > 0 for r in real)} of {len(real)} ideas are ahead over all markets. Together they closed {sum(r['trades'] for r in real)} trades, {held} positions are open now. In all forms they make {len(variants.ALL):,} strategies.",
             f"- Yardstick: the coin flip made {rs(coin['total'])} in {coin['trades']} trades. A strategy that is not clearly better than this has shown nothing." if coin else None,
             f"- Nobody but the first model buys when the costs eat more than {DEAR:.0%} of the stop. All changes and their reasons: [CHANGES.md](../../blob/main/docs/CHANGES.md).",
-            "- Income tax on profits is not deducted. It comes into the report at the end of the month.",
+            "- Income tax on profits is not deducted. It comes into the monthly reports.",
             "- Data: " + "; ".join(f"{k}: {v}" for k, v in state.items()) + ".", ""]
     out += _differ(e)
     out += ["## All ideas over the three markets", "", "With usual candles and their own target. Each has ₹50,000 for each kind of market. All results after costs, closed trades.", "",
@@ -281,7 +281,7 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
         out += ["Why signals were not bought today: " + ", ".join(f"{k} ({n})" for k, n in e.said.most_common(6)) + ".", ""]
     if e.errors:
         out += [f"Faults: {sum(e.errors.values())}, the last one: {e.last_error}", ""]
-    return "\n".join([*(l for l in out if l is not None), "---", "The rules of every strategy and where the ideas come from: [docs](../../tree/main/docs). One month cannot prove a strategy: with so many of them, the best one is partly the luckiest one. This is not financial advice.", ""])
+    return "\n".join([*(l for l in out if l is not None), "---", "The rules of every strategy and where the ideas come from: [docs](../../tree/main/docs). Even six months cannot prove a strategy: with so many of them, the best one is partly the luckiest one. This is not financial advice.", ""])
 
 
 def _day(h: dict) -> list:

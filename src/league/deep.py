@@ -4,15 +4,20 @@ So they are counted from the list of signals: a combination that was never seen,
 Runs in its own process beside the prices: python -m league.deep IN OUT, both JSON."""
 from __future__ import annotations
 
+import gzip
 import json
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
+from .accounts import POOL, POOLS
 from .combos import LEAST, Purse
+from .split import kind
 
-KEEP = 30_000                 # at most so many of each size are carried on, the most frequent first
+KEEP = 30_000                 # at most so many of each size are carried on, the most frequent first,
+ROOM = 600_000_000            # and only as many as fit into so many bytes: after months the list of signals is long
 SIZES = (4, 5, 6)
 
 
@@ -58,21 +63,29 @@ def search(rows: list[list], names: list[str], must: list[str], least: int = LEA
             if p.trades:
                 seen[len(s)] += 1
                 out["+".join(sorted(names[i] for i in s))] = [round(p.done, 2), p.trades, p.won, round(p.r, 4), round(p.rr, 4)]
+    late = lambda: time.monotonic() - began > seconds                 # noqa: E731
+    keep = max(500, min(KEEP, ROOM // has.shape[1]))
     for size in range(2, 7):
-        new = []
-        for s, bits in level:
-            both = has[s[-1] + 1:] & bits
-            count = np.bitwise_count(both).sum(axis=1)
-            for i in np.flatnonzero(count >= least):
-                new.append((int(count[i]), (*s, s[-1] + 1 + int(i)), both[i]))
-        if len(new) > KEEP:
+        new, low = [], least
+        for a, (s, bits) in enumerate(level):
+            count = np.bitwise_count(has[s[-1] + 1:] & bits).sum(axis=1)
+            new += [(int(count[i]), (*s, s[-1] + 1 + int(i)), a) for i in np.flatnonzero(count >= low)]
+            if len(new) > 4 * keep:                                   # only the most frequent ones go on
+                new.sort(key=lambda x: (-x[0], x[1]))
+                new, full = new[:keep], False
+                low = new[-1][0]
+            if late():
+                break
+        if len(new) > keep:
             new.sort(key=lambda x: (-x[0], x[1]))
-            new, full = new[:KEEP], False
-        level = [(s, bits) for _, s, bits in new]
+            new, full = new[:keep], False
+        level = [(s, level[a][1] & has[s[-1]]) for _, s, a in new]
         if size in SIZES:
             for s, bits in level:
+                if late():
+                    break
                 result(s, bits)
-        if time.monotonic() - began > seconds:
+        if late():
             full = False
             break
     for k in must:                                                    # the named ones are always counted
@@ -88,7 +101,12 @@ def search(rows: list[list], names: list[str], must: list[str], least: int = LEA
 def main() -> None:
     with open(sys.argv[1], encoding="utf-8") as f:
         d = json.load(f)
-    r = {pool: search(rows, d["names"], d["must"].get(pool, [])) for pool, rows in d["rows"].items()}
+    old = Path(d["old"])
+    lines = gzip.decompress(old.read_bytes()).splitlines() if old.exists() else []
+    rows: dict[str, list[list]] = {p: [] for p in POOLS}
+    for x in (*map(json.loads, lines), *d["today"]):
+        rows[POOL[kind(x[1])]].append(x[:-1])
+    r = {pool: search(rows[pool], d["names"], d["must"].get(pool, [])) for pool in POOLS}
     with open(sys.argv[2] + ".tmp", "w", encoding="utf-8") as f:
         json.dump(r, f)
     import os

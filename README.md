@@ -1,6 +1,6 @@
 # Option strategy league
 
-1,326 option strategies made from 77 ideas, and combinations of two to six of them (258 million are possible), compete for one month on **live prices with paper money**. **NIFTY and stocks, commodities, and crypto are kept apart:** each has its own accounts, its own ranking and its own learning model, because a strategy that works in one market often fails in another.
+1,326 option strategies made from 77 ideas, and combinations of two to six of them (258 million are possible), compete for six months (29 December 2026 to 29 June 2027) on **live prices with paper money**. **NIFTY and stocks, commodities, and crypto are kept apart:** each has its own accounts, its own ranking and its own learning model, because a strategy that works in one market often fails in another.
 
 **Results: branch [results](../../tree/results)** (new every 15 minutes): [NIFTY and stocks](../../blob/results/nifty-and-stocks.md) · [Commodities](../../blob/results/commodities.md) · [Crypto](../../blob/results/crypto.md), and one page for each day.
 
@@ -50,7 +50,7 @@ Among so many, some look wonderful by luck alone. A study of trading signals fou
 - A result counts as more than luck only if it is clearer than the best of so many worthless strategies would be.
 - On the evening of 12 January the best ten strategies and the best ten combinations of each kind of market are named. From then on they are counted anew, on days that had no part in choosing them. That is the real test.
 
-Since 31 December each kind of market has its own learning model, beside the first one that stands for everything. Only the live month shows whether they are really better.
+Since 31 December each kind of market has its own learning model, beside the first one that stands for everything. Only the live test shows whether they are really better.
 
 A coin flip runs along as a yardstick. A strategy that is not clearly better than the coin has shown nothing.
 
@@ -60,7 +60,7 @@ A coin flip runs along as a yardstick. A strategy that is not clearly better tha
 - Prices are asked for every five seconds. This is not high-frequency trading.
 - For Indian markets the split into buyers and sellers in a hurry is an estimate from the last price and the order book. For crypto it is measured.
 - Paper trades do not move the market, and real orders can be filled worse.
-- One month cannot prove a strategy. With so many of them, the best one is partly the luckiest one.
+- Even six months cannot prove a strategy. With so many of them, the best one is partly the luckiest one.
 
 This is a technical experiment, not financial advice.
 

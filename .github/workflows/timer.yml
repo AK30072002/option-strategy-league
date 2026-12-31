@@ -19,7 +19,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           active() { gh api "repos/$GITHUB_REPOSITORY/actions/workflows/run.yml/runs?per_page=30" --jq '[.workflow_runs[] | select(.status != "completed")] | length' || echo unknown; }
-          [ "$(date -u +%Y%m%d%H)" -lt 2027012918 ] || { echo "The month is over."; exit 0; }
+          [ "$(date -u +%Y%m%d%H)" -lt 2027062918 ] || { echo "The test is over."; exit 0; }
           [ "$(active)" = 0 ] || { echo "The league is running."; exit 0; }
           sleep 90
           [ "$(active)" = 0 ] || { echo "The league is running."; exit 0; }
