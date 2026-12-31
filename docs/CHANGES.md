@@ -1,5 +1,12 @@
 # What was changed during the test, and why
 
+## 31 December 2026, 10 PM: two new ideas and a signal feed
+
+- **"Line touched often: where is the volume?"** (from a reel of the owner). A price touched three times or more is broken for real only if the volume has moved up to just below it; otherwise the break is fake. New, for all markets.
+- **"Turn at the option wall"** (from the second reel): the strike with the most open calls is a ceiling, the one with the most open puts a floor. The break of the same wall was already in the test; the turn at it is new. For indices and crypto.
+- Both run in all forms and combinations with their own accounts from zero, and the models may follow them. They have not been checked on old prices. There are now 79 ideas and 1,362 strategies.
+- **Signal feed:** branch `signals`, file `now.json`: what the four models hold at this moment, sent within seconds after a change. A separate private program can read it. This repository still cannot place an order.
+
 ## 31 December 2026, in the evening: six months instead of one
 
 The test runs until 29 June 2027. All accounts, trades and lessons so far stay as they are; no rule of a strategy or model was changed. What six months needed:

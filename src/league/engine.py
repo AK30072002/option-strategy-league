@@ -41,12 +41,14 @@ class Taste:
 CRYPTO = frozenset("""
     asia_sweep camarilla double_bottom ema_pullback first_candle first_gap four_agree heikin ichimoku macd_200 nine_ema_pivot nr7 order_block psar rel_strength
     round_number session_open squeeze supertrend vwap_reclaim""".split())
+# Added on 31 December from the owner's reels, not yet checked on old prices: line_volume (crypto and commodities), wall_turn (crypto). The model of NIFTY and stocks follows all ideas anyway.
+NEW = {"line_volume", "wall_turn"}
 # Commodities: the ideas that spoke often enough from September to December 2026, without the fifteen that did worst.
 METALS_AND_ENERGY = frozenset("""
     asia_sweep bb_reversal bos_return camarilla choch cpr daily_half donchian double_bottom ema_pullback ema_rest engulfing fib first_candle first_gap flag four_agree
     golden_cross heikin ichimoku inside_bar keltner macd_200 move_poc nine_ema_pivot nr7 oi_buildup orb15 orb_retest order_block outside_bar pdh_pdl pin_bar pivot_vwap
     psar rsi2 squeeze star stoch straight_line supertrend_touch sweep_shift three_candles vwap_pullback""".split())
-TASTE = {"model india": Taste(), "model commodity": Taste((0, 2), 0.10, METALS_AND_ENERGY, True), "model crypto": Taste((0, 2), 0.10, CRYPTO)}
+TASTE = {"model india": Taste(), "model commodity": Taste((0, 2), 0.10, METALS_AND_ENERGY | {"line_volume"}, True), "model crypto": Taste((0, 2), 0.10, CRYPTO | NEW)}
 
 
 @dataclass(slots=True)

@@ -545,7 +545,21 @@ Price closed beyond the last high (or low) in a trend; do not follow the break, 
 - Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
 - Idea from: Instagram reel by wong.wft: [break of structure and return](https://www.instagram.com/reel/Deo-uhczkrF/)
 
-## 78. Coin flip (yardstick, not an idea)
+## 78. Line touched often: where is the volume?
+
+A price is touched at least three times. If most of the volume has moved up to just below it, follow the break. If the volume stayed far away, the break is fake: go back to where the volume is. Added on 31 December 2026.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by challengedesk: [break or fake](https://www.instagram.com/reel/Dhlb9F7u-hO/)
+
+## 79. Turn at the option wall
+
+The strike with the most open calls is a ceiling, the one with the most open puts a floor: price touches it, sellers of options do not leave, and price turns. Added on 31 December 2026. The break of the same wall is idea "Break of the option wall", in the test since the beginning.
+
+- Markets: indices, crypto. At most 2 signals per market and day, 60 minutes apart.
+- Idea from: Instagram reel by tradewithkiru: [support and resistance from the option chain](https://www.instagram.com/reel/DhnO0nig3hx/)
+
+## 80. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 

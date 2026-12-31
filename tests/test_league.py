@@ -691,3 +691,89 @@ def test_in_markets_open_all_day_a_strategy_speaks_again_in_the_evening():
         e.fired[r.key, "BTC"] = [now - old - 60, now - old]
         since = max(m.day.open_at, now - AGAIN)
         assert (sum(t >= since for t in e.fired[r.key, "BTC"]) < r.a_day) is may
+
+
+# -- the two ideas of 31 December ------------------------------------------------------------------------------------------------
+def fake(bars, **k):
+    """A market with these finished 5-minute candles and a usual candle size of 10."""
+    from types import SimpleNamespace as N
+    m = N(atr=10.0, atr15=17.0, walls=None, group="index", **k)
+    m.f5 = N(bars=bars[:-1], live=bars[-1], tail=lambda n: bars[:-1][-n:])
+    m.price = bars[-1].c
+    return m
+
+
+def touched(low, last, near):
+    """Price touches 1000 four times and comes back to `low`. `near`: the volume is right below the line, otherwise at the lows."""
+    path = [low, 975, 990, 998] * 1
+    out, t = [], 0
+    for n in range(11):
+        for c in (path if n % 2 == 0 else path[::-1]):
+            o = out[-1].c if out else low
+            hi, lo = max(o, c) + 1.5, min(o, c) - 1.5
+            out.append(Bar(float(t), o, min(hi, 1000.0), lo, c, 500.0 if (c > 985) == near else 20.0))
+            t += 300
+    for o, h, lo, c in last:
+        out.append(Bar(float(t), o, h, lo, c, 50.0))
+        t += 300
+    return out
+
+
+def test_volume_under_the_line_decides_break_or_fake():
+    from league.strategies import RULES
+    look = RULES["line_volume"].look
+    real = look(fake(touched(960, [(996, 999, 992, 998), (998, 999, 993, 997), (997, 999, 994, 999), (999, 1004, 998, 1003)], True)), None)
+    assert real.side == 1 and "broke a line" in real.why
+    assert look(fake(touched(960, [(996, 999, 992, 998), (998, 999, 993, 997), (997, 999, 994, 999), (999, 1004, 998, 1003)], False)), None) is None      # no volume there: do not follow the break
+    false = look(fake(touched(960, [(996, 999, 992, 998), (998, 1005, 996, 1003), (1003, 1004, 995, 997), (997, 998, 988, 990)], False)), None)
+    assert false.side == -1 and "fake break" in false.why and false.stop >= 1005 - 990 and false.target >= 1.5 * false.stop
+    down = [Bar(b.t, 2000 - b.o, 2000 - b.l, 2000 - b.h, 2000 - b.c, b.v) for b in touched(960, [(996, 999, 992, 998), (998, 999, 993, 997), (997, 999, 994, 999), (999, 1004, 998, 1003)], True)]
+    assert look(fake(down), None).side == -1                                                                                                         # the same upside down
+
+
+def test_price_turns_at_the_option_wall():
+    from league.strategies import RULES
+    look = RULES["wall_turn"].look
+    up = [Bar(300.0 * i, 990, 999, 985, 992, 1) for i in range(5)]
+    m = fake([*up, Bar(1500.0, 992, 998, 988, 990, 1), Bar(1800.0, 990, 991, 984, 985, 1)])
+    assert look(m, None) is None
+    m.walls = (1000.0, 900.0, 5.0, 5.0)
+    s = look(m, None)
+    assert s.side == -1 and s.stop >= 15 and 1.5 * s.stop <= s.target <= 3 * s.stop
+    m.walls = (1000.0, 900.0, -5.0, 5.0)              # those who sold calls are leaving: the ceiling is not safe
+    assert look(m, None) is None
+
+
+# -- the feed for the private order program ------------------------------------------------------------------------------------------
+def test_the_feed_shows_what_the_models_hold(played, tmp_path):
+    import subprocess
+
+    from league.accounts import opened
+    from league.feed import Feed, now_held
+    from league.options import Choice, Contract
+    e = Engine(lambda: ts(DAY, 12))
+    c = Contract("NSE_FO|1", "NIFTY 25000 CE", True, 25000.0, ts(DAY, 15, 30) + 6 * 86400, "nse", 65.0, 65.0)
+    p = opened(7, "model india", "all", "orb15", "NIFTY", "index", 1, Choice(c, 1, 150.0, 1200.0, 2400.0, 5.0, 0.5, 0.13), 25000.0, 40.0, 80.0, 60, ts(DAY, 12), "why", 3)
+    e.accounts["model india", "all"].buy(p)
+    held = now_held(e)
+    x = held["open"][0]
+    assert (x["id"], x["model"], x["key"], x["lots"], x["unit"], x["stop"], x["target"]) == (7, "model india", "NSE_FO|1", 1, 65.0, 24960.0, 25080.0) and 100 < x["option_stop"] < 150
+    git = lambda *a, cwd: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout  # noqa: E731
+    git("init", "-q", "--bare", "far", cwd=tmp_path)
+    git("init", "-q", "near", cwd=tmp_path)
+    for a in (("config", "user.name", "t"), ("config", "user.email", "t@t"), ("remote", "add", "origin", str(tmp_path / "far"))):
+        git(*a, cwd=tmp_path / "near")
+    f = Feed(tmp_path / "near")
+    f.data = held
+    f.send(1000.0)
+    got = json.loads(git("show", "signals:now.json", cwd=tmp_path / "far"))
+    assert got["open"] == json.loads(json.dumps(held["open"])) and got["made"] == 1000.0 and got["v"] == 1
+    f.at, f.sent = 0.0, None
+    f.offer(held)
+    sent = f.sent
+    p.stop += 1                                        # a stop that moves is no reason to send
+    f.offer(now_held(e))
+    assert f.sent == sent
+    e.accounts["model india", "all"].sell(p, 160.0, 25010.0, ts(DAY, 13), "target")
+    f.offer(now_held(e))
+    assert f.sent != sent and not now_held(e)["open"]

@@ -23,6 +23,7 @@ from .accounts import POOLS
 from .clock import IST, at, hours, is_open, is_open_day, ist
 from .data import Crypto, India, Refused, nearest, token
 from .engine import Engine
+from .feed import Feed, now_held
 from .model import KEYS
 from .news import News
 from .split import split
@@ -131,6 +132,7 @@ class Runner:
         self.counted = time.time() - HOUR + 600
         self.deep = time.time()
         self.stop = False
+        self.feed = Feed(out) if send else None        # what the models hold, for the private order program
 
     # -- the start ----------------------------------------------------------------------------------
     def prepare(self, only: str = "") -> None:
@@ -268,6 +270,8 @@ class Runner:
                 if now >= self.retry:
                     self.again(now)
                 self.look(now)
+                if self.feed is not None:
+                    self.feed.offer(now_held(self.e))
                 self.together(now)
             except Exception as x:  # noqa: BLE001 one bad moment must not end the part
                 self.e._wrong("step", x)
