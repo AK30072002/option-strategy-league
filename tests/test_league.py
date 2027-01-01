@@ -297,6 +297,29 @@ def test_the_leader_of_the_morning_is_bought_only_at_a_quarter_past_eleven():
     assert not e.leaders                                                                             # most stocks are missing: no list
 
 
+def test_a_watched_idea_cannot_touch_the_models(monkeypatch):
+    """With an idea that speaks often: it trades in its own account, but the models end the day exactly as if it did not exist."""
+    from league import engine
+    some = frozenset({"pin_bar", "stoch", "engulfing"})
+
+    def day():
+        sim, bars = world(20)
+        e = begin(sim, bars, ts(DAY, 5, 30))
+        play(sim, bars, e, ts(DAY, 5, 30), ts(DAY, 23, 0))
+        e.end_day()
+        return e
+    monkeypatch.setattr(engine, "WATCHED", engine.WATCHED | some)
+    a = day()
+    asked = engine.ASK
+    monkeypatch.setattr(engine, "ASK", {g: [x for x in v if x[0] not in some] for g, v in asked.items()})
+    b = day()
+    assert {f.rule for f in a.finished} & some and not {f.rule for f in b.finished} & some and any(t.who in some for t in a.trades)
+    assert not any(set(f.mates) & some for f in a.finished if f.rule not in some)
+    mine = lambda e: [(t.who, t.rule, t.contract, t.ts_in, round(t.net, 2)) for t in e.trades if t.who in engine.MODELS]  # noqa: E731
+    assert mine(a) == mine(b) and a.model.weight == b.model.weight and (a.model.a == b.model.a).all()
+    assert all(a.brains[k].weight == b.brains[k].weight and (a.brains[k].a == b.brains[k].a).all() for k in a.brains)
+
+
 def test_every_rule_has_a_name_and_a_source():
     text = open("docs/SOURCES.md", encoding="utf-8").read()
     for r in RULES.values():

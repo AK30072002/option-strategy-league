@@ -43,6 +43,8 @@ class Taste:
 # Chosen on old prices, for each kind of market on its own (docs/CHANGES.md).
 # NIFTY and stocks: all ideas but the 21 of the second search. On old prices those did not make the model better, so they first have to show something live.
 SECOND = frozenset(k for k, r in RULES.items() if r.look.__module__.endswith(".patterns"))
+# Only watched: these run with their own accounts. No model buys them, learns from them, or counts them as another voice.
+WATCHED = frozenset({"leader_1115"})
 FIRST = frozenset(k for k, r in RULES.items() if k not in SECOND and not r.control and {"index", "stock"} & set(r.groups))
 # Commodities: the ideas that spoke often enough from September to December 2026, without the fifteen that did worst.
 METALS_AND_ENERGY = frozenset("""
@@ -177,7 +179,7 @@ class Engine:
                     continue
                 s.minutes = max(20.0, s.minutes * PACE[speed])
                 points = self.points.get(m.key, COSTS[m.group]) * m.price
-                near = {(side, k2) for t, side, k2 in said if now - t <= WINDOW and k2 != k and not RULES[k2].control}
+                near = {(side, k2) for t, side, k2 in said if now - t <= WINDOW and k2 != k and k2 not in WATCHED and not RULES[k2].control}
                 mates = sorted(k2 for side, k2 in near if side == s.side)
                 x = situation(v, s.side, a, s.stop, points, len(mates), len(near) - len(mates), speed)
             except Exception as e:  # noqa: BLE001 a fault in one strategy must not stop the others
@@ -315,7 +317,7 @@ class Engine:
     # -- buying ---------------------------------------------------------------------------------------------------
     def _contracts(self, now: float, signals: list[tuple[Followed, Signal]]) -> dict[tuple[str, int], list[Contract]]:
         cs: dict[tuple[str, int], list[Contract]] = {}
-        for f, s in sorted(signals, key=lambda x: -x[1].minutes):              # the longest trade decides which end dates leave enough time
+        for f, s in sorted(signals, key=lambda x: (x[0].rule in WATCHED, -x[1].minutes)):              # the longest trade decides which end dates leave enough time
             if (f.market, f.side) not in cs:
                 try:
                     cs[f.market, f.side] = self.of[f.market].contracts(f.market, f.side, self.markets[f.market].price, s.minutes, now)
@@ -340,7 +342,8 @@ class Engine:
             if isinstance(got, str):
                 continue
             old, share = self.points.get(f.market), got.points / self.markets[f.market].price
-            self.points[f.market] = share if old is None else old + (share - old) * 0.3
+            if f.rule not in WATCHED:
+                self.points[f.market] = share if old is None else old + (share - old) * 0.3
             c, price, fee = got.contract, self.markets[f.market].price, charge(got.contract, got.pay, got.lots, self.markets[f.market].price, True)
             paid, sure, real = got.pay * c.worth * got.lots + fee, confirmed(f.x), not RULES[f.rule].control
             self.log[f.id] = [f.id, f.rule, f.speed, sure, f.market, f.side, c.symbol, got.lots, round(now), got.pay, round(got.loss, 2), f.mates, {}]
@@ -389,7 +392,7 @@ class Engine:
         a, out, pool = self.accounts[who, "all"], [], OWN.get(who)
         brain, new, like = self.brains.get(who, self.model), pool is not None, TASTE.get(who)
         for f, s in signals:
-            if RULES[f.rule].control or a.why_not(f.market) or (new and (POOL[f.group] != pool or f.speed not in like.candles or f.points > like.dear * f.stop or (like.ideas is not None and f.rule not in like.ideas) or (like.trend and f.x[1] <= 0))):
+            if RULES[f.rule].control or f.rule in WATCHED or a.why_not(f.market) or (new and (POOL[f.group] != pool or f.speed not in like.candles or f.points > like.dear * f.stop or (like.ideas is not None and f.rule not in like.ideas) or (like.trend and f.x[1] <= 0))):
                 continue
             if brain.ready:
                 e = brain.score(f.rule, f.group, f.x, f.mates)
@@ -421,12 +424,13 @@ class Engine:
             if t.who not in MODELS:
                 self.count(t.market, t.group, t.who, [0, 0.0, 0, 1, int(t.net > 0), t.net, t.costs])
         before = dict(self.model.weight)
-        self.model.learn(rows, money)
+        known = [r for r in rows if r["rule"] not in WATCHED]
+        self.model.learn(known, {k: v for k, v in money.items() if k not in WATCHED})
         markets = {}
         for who, pool in OWN.items():
             old = dict(self.brains[who].weight)
             mine, theirs = [r for r in rows if POOL[r["group"]] == pool], [t for t in self.trades if t.who not in MODELS and POOL[t.group] == pool]
-            self.brains[who].learn(mine, by[pool])
+            self.brains[who].learn([r for r in known if POOL[r["group"]] == pool], {k: v for k, v in by[pool].items() if k not in WATCHED})
             own = [t for t in self.trades if t.who == who]
             markets[pool] = dict(signals=len(mine), trades=len(theirs), won=sum(t.net > 0 for t in theirs), money={k: round(v, 2) for k, v in by[pool].items()}, model=round(sum(t.net for t in own), 2), model_trades=len(own),
                                  value=round(self.accounts[who, "all"].value, 2), before={k: round(v, 3) for k, v in old.items()}, weight={k: round(v, 3) for k, v in self.brains[who].weight.items()})
