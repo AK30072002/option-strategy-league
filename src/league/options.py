@@ -87,8 +87,8 @@ def implied(p: float, s: float, k: float, t: float, call: bool) -> float | None:
     return (lo + hi) / 2
 
 
-# Charges in December 2026: brokerage per order; then shares of the option money: tax on the sale, stamp on the buy, exchange, SEBI and others.
-RATES = {"nse": (20.0, 0.0015, 0.00003, 0.0003553, 0.000006), "bse": (20.0, 0.0015, 0.00003, 0.000325, 0.000006), "mcx": (20.0, 0.0005, 0.00003, 0.000418, 0.000001)}
+# Charges in January 2027 (BSE asks 0.0355% instead of 0.0325% for SENSEX options since 1 January 2027): brokerage per order; then shares of the option money: tax on the sale, stamp on the buy, exchange, SEBI and others.
+RATES = {"nse": (20.0, 0.0015, 0.00003, 0.0003553, 0.000006), "bse": (20.0, 0.0015, 0.00003, 0.000355, 0.000006), "mcx": (20.0, 0.0005, 0.00003, 0.000418, 0.000001)}
 
 
 def charge(c: Contract, premium: float, lots: float, spot: float, buy: bool) -> float:

@@ -127,6 +127,7 @@ class Runner:
         self.chains: dict[str, list[tuple[float, ...]]] = {}
         self.strikes: dict[str, tuple] = {}            # open calls and puts by strike, as read last
         self.strikes_at = self.stocks_at = 0.0
+        self.oi_read: dict[str, str] = {}              # when that was, for the report
         self.next: dict[str, float] = {}
         self.lost: dict[str, float] = {}
         self.missing: list[tuple] = []                 # markets whose history could not be read yet
@@ -240,7 +241,9 @@ class Runner:
             on = {k: m for k, x in s.markets.items() if (m := self.e.markets.get(k)) is not None and m.price and is_open(x["group"], now)}
             if not isinstance(s, India):
                 for k, m in on.items():
-                    keep(k, sold(s.chain(k, m.price, now), now + 5 * 3600))
+                    keep(k, x := sold(s.chain(k, m.price, now), now + 5 * 3600))
+                    self.oi_read[k] = f"{k} {ist(now):%H:%M:%S}" if x else f"{k} without an answer at {ist(now):%H:%M:%S}"
+                self._say_strikes()
                 continue
             if not on:
                 continue
@@ -255,7 +258,11 @@ class Runner:
                 self.stocks_at = now
             for k, x in (s.open_strikes(want, now) if want else {}).items():
                 keep(k, x)
-            self.state["Open interest by strike"] = f"read {ist(now):%H:%M:%S}, {s.live.used():.0%} of the allowed questions used"
+            self.oi_read["India"] = f"India {ist(now):%H:%M:%S} with {s.live.used():.0%} of the allowed questions used"
+            self._say_strikes()
+
+    def _say_strikes(self) -> None:
+        self.state["Open interest by strike"] = "last read " + ", ".join(self.oi_read[k] for k in sorted(self.oi_read))
 
     def _take(self, now: float) -> None:
         with self.lock:

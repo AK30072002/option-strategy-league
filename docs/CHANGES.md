@@ -1,5 +1,15 @@
 # What was changed during the test, and why
 
+## 2 January 2027, 2 AM: everything checked line by line
+
+Asked for by the owner. Read: every line the program wrote since 29 December (24 parts), all 2,954 closed trades, all 285 accounts, all signals, tonight's changes.
+
+- **No fault in the program and no connection lost in 307 half-hourly and quarter-hourly lines.** Every account is its ₹50,000 plus its trades, to the rupee. No trade twice, none outside the trading hours, none held overnight in India, never more than three at once.
+- **Corrected: the fee of the BSE for SENSEX options.** Since 1 January it is ₹3,550 instead of ₹3,250 per crore of premium ([notice of the BSE](https://nsearchives.nseindia.in/corporate/BSE1_17122026181430_NSEIntimation.pdf)). Less than ₹2 per trade. The trades of 1 January keep the old fee.
+- **Corrected: the report said "not read yet" for the open interest at night,** although that of Bitcoin and Ether was read. Now it says when each was read.
+- SENSEX trades since 31 December have 25 instead of 20 pieces per lot. That is right: the BSE changed it for all contracts that end in January or later.
+- **Not a fault, but good to know:** 113 of 2,954 trades (4%) lost more than 1.35 times the planned loss, together ₹100,612 more than planned. The stop watches the market, and an option can lose faster than the market moves. 27 of them were crude oil. And the limit of ₹5,000 a day stops new trades only, so a day can end lower (77 of 630 account days). Nothing was changed there.
+
 ## 2 January 2027: the premium lock for all ideas, and the owner's second structure
 
 **Premium lock.** Every idea now has a fourth way out beside its own target, the near target and the stop that follows the price: no target, but once the option could be sold with a gain as large as the planned loss, it is sold as soon as a third of the best gain is gone. Asked for by the owner, because it did better than waiting in the test of 1 January. Each of these forms has its own paper money and begins at zero. The models do not use it. Now 2,328 strategies and 1.52 billion possible combinations.
