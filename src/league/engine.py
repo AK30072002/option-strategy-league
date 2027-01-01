@@ -9,8 +9,8 @@ from datetime import date
 
 import numpy as np
 
-from .accounts import CAPITAL, MODEL, MODELS, OWN, POOL, POOLS, RISK, Account, Position, Trade, opened, pack, selling, unpack
-from .clock import close_all, is_open, ist, may_enter
+from .accounts import CAPITAL, MODEL, MODELS, OWN, POOL, POOLS, RISK, Account, Position, Trade, locked, opened, pack, selling, unpack
+from .clock import close_all, is_open, ist, may_enter, session
 from .combos import WINDOW, Combos, names
 from .market import Bar, Market
 from .model import BAR, DAY, FACTS, Model, label, situation
@@ -44,7 +44,7 @@ class Taste:
 # NIFTY and stocks: all ideas but the 21 of the second search. On old prices those did not make the model better, so they first have to show something live.
 SECOND = frozenset(k for k, r in RULES.items() if r.look.__module__.endswith(".patterns"))
 # Only watched: these run with their own accounts. No model buys them, learns from them, or counts them as another voice.
-WATCHED = frozenset({"leader_1115"})
+WATCHED = frozenset({"leader_1115", "sudden_move"})
 FIRST = frozenset(k for k, r in RULES.items() if k not in SECOND and not r.control and {"index", "stock"} & set(r.groups))
 # Commodities: the ideas that spoke often enough from September to December 2026, without the fifteen that did worst.
 METALS_AND_ENERGY = frozenset("""
@@ -111,6 +111,7 @@ class Engine:
         self.last_error = ""
         self.breadth = 0.0
         self.leaders: frozenset[str] = frozenset()
+        self.begun: dict[str, list] = {}                     # market -> day, open calls and puts by strike a quarter of an hour after the open
 
     # -- markets ------------------------------------------------------------------------------------------
     def add(self, source, key: str, group: str, name: str, history: list[Bar]) -> None:
@@ -140,6 +141,24 @@ class Engine:
         up = sorted(((m.price / m.day.o - 1, m.key) for m in self.markets.values() if m.group == "stock" and now - m.ts < 60 and m.f1.live and m.day is not None and m.day.o > 0), reverse=True)
         self.leaders = frozenset(k for _, k in up[:5]) if len(up) >= 100 else frozenset()
 
+    def sold(self, now: float, key: str, calls: dict[float, float], puts: dict[float, float]) -> None:
+        """Open interest by strike. What was added today is counted from the first look a quarter of an hour after the open; where trading never stops, over the last six hours."""
+        m = self.markets.get(key)
+        if m is None or not calls or not puts or (m.strikes and m.strikes[-1][0] >= now):
+            return
+        m.strikes.append((now, calls, puts))
+        if m.group == "crypto":
+            if not m.hours or now - m.hours[-1][0] >= 3600:
+                m.hours.append((now, calls, puts))
+            old = next((x for x in m.hours if x[0] >= now - 6.5 * 3600), None)
+            m.begun = old[1:] if old else None
+            return
+        d, open_at = session(m.group, now)
+        if now >= open_at + 900 and self.begun.get(key, [""])[0] != str(d):
+            self.begun[key] = [str(d), [[k, v] for k, v in calls.items()], [[k, v] for k, v in puts.items()]]
+        x = self.begun.get(key)
+        m.begun = (dict(map(tuple, x[1])), dict(map(tuple, x[2]))) if x and x[0] == str(d) else None
+
     # -- one step --------------------------------------------------------------------------------------------
     def step(self, now: float, got: dict[str, dict]) -> None:
         self.update(now, got)
@@ -154,7 +173,7 @@ class Engine:
         ask |= {o.contract.key: (o.contract, o.market) for o in over if is_open(o.group, now)}
         ask |= {c.key: (c, k) for (k, _), x in cs.items() for c in x}
         for p in (*(p for _, p in self._open()), *self.own.values()):
-            if p.contract.key not in ask and is_open(p.group, now) and not ((q := self.quotes.get(p.contract.key)) and now - q.ts < 45):
+            if p.contract.key not in ask and is_open(p.group, now) and not ((q := self.quotes.get(p.contract.key)) and now - q.ts < (9 if p.lock else 45)):
                 ask[p.contract.key] = (p.contract, p.market)
         self._quote(ask)
         self._sell(now, ends)
@@ -233,7 +252,9 @@ class Engine:
                 end, seen = ended[p.group], m is not None and now - m.ts < 300
                 if seen and p.side * (m.price - p.stop) <= 0:
                     p.closing = "stop"
-                elif seen and not p.far and p.side * (m.price - p.target) >= 0:
+                elif p.lock and p.last and locked(p):
+                    p.closing = "premium lock"
+                elif seen and not p.far and not p.lock and p.side * (m.price - p.target) >= 0:
                     p.closing = "target"
                 elif now >= p.until or now >= p.contract.expiry - 5400:
                     p.closing = "time is up"
@@ -257,7 +278,9 @@ class Engine:
                     price = self.markets[o.market].price
                     if o.side * (price - o.stop) <= 0:
                         o.closing = "stop"
-                    elif not o.far and o.side * (price - o.target) >= 0:
+                    elif o.lock and o.last and locked(o):
+                        o.closing = "premium lock"
+                    elif not o.far and not o.lock and o.side * (price - o.target) >= 0:
                         o.closing = "target"
                     else:
                         o.move(price)
@@ -334,6 +357,7 @@ class Engine:
 
         def buy(a: Account, f: Followed, s: Signal, got: Choice, guess: float | None = None) -> None:
             a.buy(opened(self.next, a.who, a.pool, f.rule, f.market, f.group, f.side, got, self.markets[f.market].price, f.stop, f.target, max(1.0, (f.until - now) / 60), now, s.why, f.id, guess))
+            a.open[-1].lock = RULES[f.rule].lock and a.who not in MODELS
             self.next += 1
 
         # every signal gets its own trades with the full ₹2,500 of planned loss, one for each way out. All forms and combinations share them
@@ -350,7 +374,7 @@ class Engine:
             dear = got.points > DEAR * f.stop                 # still followed to its end, so that it can be checked whether this is right
             for x in EXITS if real else EXITS[:1]:
                 o = Own(own_id(f.id, x), x, f.market, f.group, f.side, c, got.lots, got.pay, paid, fee, got.loss, price, price - f.side * f.stop, price + f.side * (QUICK * f.stop if x == "quick" else f.target),
-                        f.stop if x == "run" else 0.0, f.until, now, last=got.pay)
+                        f.stop if x == "run" else 0.0, f.until, now, last=got.pay, lock=x == "plain" and RULES[f.rule].lock)
                 self.own[o.id] = o
                 if real and not dear:
                     keys = forms(f.rule, f.speed, x, sure)
@@ -473,7 +497,7 @@ class Engine:
         return dict(version=5, day=str(self.day), began=self.began, next=self.next, accounts=[pack(a) for a in self.accounts.values()], model=self.model.pack(), brains={k: m.pack() for k, m in self.brains.items()}, per=self.per, own=[asdict(o) for o in self.own.values()], combos=self.combos.pack(), ways=[[k, v] for k, v in self.ways.items()],
                     log=list(self.log.values()), deeps=self.deeps,
                     following=[asdict(f) for f in self.following], finished=[asdict(f) for f in self.finished], trades=[asdict(t) for t in self.trades], points=self.points,
-                    fired=[[*k, v] for k, v in self.fired.items()], history=self.history, table=self.table, total=self.total, said=dict(self.said))
+                    fired=[[*k, v] for k, v in self.fired.items()], history=self.history, table=self.table, total=self.total, said=dict(self.said), begun=self.begun)
 
     def unpack(self, d: dict) -> None:
         self.day, self.began, self.next = date.fromisoformat(d["day"]), d["began"], d["next"]
@@ -500,3 +524,4 @@ class Engine:
         self.trades, self.points = [Trade(**t) for t in d["trades"]], d["points"]
         self.fired = {(a, b): v for a, b, v in d["fired"]}
         self.history, self.table, self.total, self.said = d["history"], d["table"], d["total"], Counter(d["said"])
+        self.begun = d.get("begun", {})

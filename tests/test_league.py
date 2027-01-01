@@ -320,6 +320,115 @@ def test_a_watched_idea_cannot_touch_the_models(monkeypatch):
     assert all(a.brains[k].weight == b.brains[k].weight and (a.brains[k].a == b.brains[k].a).all() for k in a.brains)
 
 
+def rising(key="NIFTY", jump=0.0):
+    """Three quiet days that rise a little, and at half past eleven of the third one perhaps a jump within three minutes."""
+    m, p, r = Market(key, "index"), 25000.0, np.random.default_rng(5)
+    for d in (date(2026, 12, 29), date(2026, 12, 30), date(2026, 12, 31)):
+        for i in range(375 if d < date(2026, 12, 31) else 138):
+            x = p + 0.08 + float(r.normal(0, 1.5)) + (jump / 3 if d == date(2026, 12, 31) and i >= 135 else 0)
+            m.minute(Bar(ts(d, 9, 15) + i * 60, p, max(p, x) + 0.8, min(p, x) - 0.8, x, 1000.0, 500.0))
+            p = x
+    m.ts = ts(date(2026, 12, 31), 11, 32) + 30
+    return m
+
+
+def test_a_sudden_move_is_bought_only_if_the_way_is_free():
+    from league.patterns import sellers_ahead, sudden_move, zone_ahead
+    from league.strategies import Around
+    m, quiet = rising(jump=36), rising()
+    step = lambda k, v: {float(x): v for x in range(24000, 26100, 50)} | k  # noqa: E731
+    p, none = m.price, step({}, 100.0)
+    far, close = float(round(p / 50) * 50 + 250), float(round((p + 20) / 50) * 50 + 0)
+    close = close if close >= p else close + 50
+    for x in (m, quiet):
+        x.strikes.append((x.ts - 300, step({far: 800.0}, 100.0), none))
+        x.strikes.append((x.ts - 20, step({far: 900.0}, 100.0), none))
+        x.begun = (step({far: 700.0}, 100.0), none)
+    assert zone_ahead(m, 1) > 1 and sudden_move(quiet, Around()) is None
+    s = sudden_move(m, Around())
+    assert s.side == 1 and s.stop == pytest.approx(1.5 * m.atr) and s.minutes == 120 and f"most open calls at {far:g}" in s.why and "calls +" in s.why and "does not agree" in s.why
+    old = m.strikes[-1]
+    if abs(close - p) <= 3 * m.atr:                                      # a strike with many calls, or many new ones, close in front of price
+        m.strikes[-1] = (old[0], step({close: 2000.0}, 100.0), none)
+        assert sudden_move(m, Around()) is None
+        m.strikes[-1] = (old[0], step({far: 900.0, close: 500.0}, 100.0), none)
+        assert sellers_ahead(m, 1)[1] <= 3 and sudden_move(m, Around()) is None
+    m.strikes[-1] = old
+    assert sudden_move(m, Around()) is not None
+    m.f5.kept["zones1"] = [(p + 0.5 * m.atr, p + 2 * m.atr)]              # an open gap zone half a candle away
+    assert zone_ahead(m, 1) == pytest.approx(0.5) and sudden_move(m, Around()) is None
+    m.f5.kept.clear()
+    m.strikes.clear()
+    assert sudden_move(m, Around()) is None                              # without open interest we do not guess
+
+
+def test_gap_zones_are_found_and_forgotten_once_price_closed_beyond():
+    from league.patterns import zone_ahead
+    m = rising()
+    t = m.f5.bars[-1].t
+    m.f5.bars.extend([Bar(t + 300, 25200, 25205, 25190, 25192), Bar(t + 600, 25190, 25190, 25120, 25122), Bar(t + 900, 25120, 25130, 25100, 25105)])
+    m.f5._tails.clear(), m.f5.kept.clear()
+    m.price = 25105.0
+    assert zone_ahead(m, 1) == pytest.approx((25130 - 25105) / m.atr)                 # the gap from 25130 to 25190 is in the way up
+    m.f5.bars.append(Bar(t + 1200, 25105, 25230, 25100, 25225))
+    m.f5._tails.clear(), m.f5.kept.clear()
+    assert zone_ahead(m, 1) > 20                                                      # closed beyond it: no longer in the way
+
+
+def test_the_premium_lock_keeps_two_thirds_of_a_good_gain():
+    from league.accounts import locked
+    c = Contract("k", "k", True, 100, 1e12, "nse", 10, 10)
+    p = opened(1, "x", "india", "x", "M", "index", 1, Choice(c, 2, 100.0, 400, 800, 1, .5, .2), 100, 1, 2, 60, 0, "", 1)       # 20 pieces, ₹400 at risk: 20 points
+    for price, end in ((95, False), (115, False), (101, False), (119, False), (100, False), (121, False), (115, False), (114, True)):
+        p.last = price
+        assert locked(p) is end, price
+    assert p.top == 121
+    p.last = 160
+    assert not locked(p) and p.top == 160
+    p.last = 141
+    assert not locked(p)
+    p.last = 139.9
+    assert locked(p)
+
+
+def test_an_idea_with_the_premium_lock_has_no_fixed_target(monkeypatch):
+    from dataclasses import replace
+    for k in ("pin_bar", "orb15", "vwap_pullback", "ema_rest", "engulfing"):
+        monkeypatch.setitem(RULES, k, replace(RULES[k], lock=True))
+    found = []
+    for seed in (20, 40):
+        sim, bars = world(seed)
+        e = begin(sim, bars, ts(DAY, 5, 30))
+        play(sim, bars, e, ts(DAY, 5, 30), ts(DAY, 23, 0))
+        assert not e.errors, e.last_error
+        mine = [t for t in e.trades if RULES[t.rule].lock and t.who == t.rule]
+        assert mine and not any(t.reason == "target" for t in mine)
+        assert not any(t.reason == "premium lock" for t in e.trades if t.who != t.rule)                # the models keep their own way out
+        found += [t for t in mine if t.reason == "premium lock"]
+    assert found and all(t.net > 0 for t in found)
+
+
+def test_open_interest_by_strike_is_remembered_from_the_morning(tmp_path):
+    sim, bars = world()
+    e = begin(sim, bars, ts(DAY, 10))
+    a, b = {24900.0: 5.0, 25000.0: 9.0, 25100.0: 7.0}, {24900.0: 4.0, 25000.0: 3.0, 25100.0: 2.0}
+    e.sold(ts(DAY, 9, 20), "NIFTY", a, b)
+    assert e.markets["NIFTY"].begun is None                               # too early: the open is not over
+    e.sold(ts(DAY, 9, 31), "NIFTY", a, b)
+    e.sold(ts(DAY, 9, 36), "NIFTY", {**a, 25100.0: 70.0}, b)
+    m = e.markets["NIFTY"]
+    assert m.begun == (a, b) and m.strikes[-1][1][25100.0] == 70 and len(m.strikes) == 3
+    n = begin(sim, bars, ts(DAY, 12))
+    n.unpack(json.loads(json.dumps(e.pack(), default=lambda o: o.item())))
+    n.sold(ts(DAY, 12, 5), "NIFTY", {**a, 25100.0: 90.0}, b)
+    assert n.markets["NIFTY"].begun == (a, b)                             # also after the program has moved
+    n.sold(ts(DAY + timedelta(days=1), 9, 31), "NIFTY", {**a, 25100.0: 1.0}, b)
+    assert n.markets["NIFTY"].begun[0][25100.0] == 1                       # a new day begins anew
+    for h in range(0, 9):
+        e.sold(ts(DAY, 8) + h * 3600, "BTC", {1.0: h, 2.0: h + 1, 3.0: h}, {1.0: 1.0, 2.0: 1.0, 3.0: 1.0})
+    assert e.markets["BTC"].begun[0][1.0] == 2                             # six hours before
+
+
 def test_every_rule_has_a_name_and_a_source():
     text = open("docs/SOURCES.md", encoding="utf-8").read()
     for r in RULES.values():
@@ -417,6 +526,8 @@ def test_india_reads_prices_and_finds_options():
     cs = i.contracts("NIFTY", -1, 25010, 120, now)
     q = i.quotes(cs)[cs[0].key]
     assert max(c.strike for c in cs) == 25050 and q.bids == [(49.9, 10.0)] and q.asks == [(50.0, 20.0)] and cs[0].expiry == ts(date(2027, 1, 5), 15, 30)
+    x = i.open_strikes({"TCS": 3105.0, "CRUDEOIL": 7480.0}, now)                       # the open interest by strike, only of the big contract itself
+    assert set(x) == {"TCS", "CRUDEOIL"} and len(x["TCS"][0]) == len(x["TCS"][1]) == 10 and set(x["CRUDEOIL"][0].values()) == {5e6}
     assert "secret" not in repr(i.state)
 
 

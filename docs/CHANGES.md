@@ -1,5 +1,28 @@
 # What was changed during the test, and why
 
+## 1 January 2027, night: the owner's own idea, 102 in all, and a new way out
+
+The owner marked 14 sudden moves of NIFTY (29 December to 1 January) together with gap zones, and told how he lost money: he waited for the target, and the option fell back to the stop. Asked for: catch such moves in all markets, read the open interest live, test it on old prices, add it as one strategy. The rule is number 102 in [SOURCES.md](SOURCES.md).
+
+**What was tested:** every sudden start from 9 November to 1 January in 5 indices, 30 stocks, 4 commodities, Bitcoin and Ether, with the real one-minute premiums and the real open interest of the options, all costs counted. Only options that really traded in the minute of the purchase (6,369 starts). And NIFTY and Bank NIFTY from 2023 on with calculated premiums (16,000 starts).
+
+| Rule | Starts | Won | Average, in units of the planned loss |
+|---|---:|---:|---:|
+| Buy every sudden start, wait for the target | 6,369 | 34% | −0.20 |
+| The same, with the premium lock | 6,369 | 41% | −0.16 |
+| Also with the trend and no gap zone close in front | 2,117 | 43% | −0.12 |
+| Also no big strike close in front (the rule as built) | 1,431 | 44% | −0.10 (±0.05) |
+
+- **Each of the three parts made it better, and it still loses.** So it is only watched: own accounts, no model buys it, learns from it or counts it.
+- **The marked days:** NIFTY had 35 such starts in these four days. 15 lay inside 8 of the 14 marked moves and made +12.1 with the premium lock; the other 20 looked the same at that moment and made −13.2. All 35 together −1.1.
+- **Waiting for the target loses good gains.** On NIFTY and Bank NIFTY 22% of all trades were once ahead by half the risk or more and ended as a loss. With the lock 14%. The lock was better than waiting in all five groups of markets, +0.045 (±0.011) per trade, on 37 of 51 days. On calculated premiums from 2023 on there was no difference.
+- **Open interest does not show the move in advance.** That calls leave and puts are added (or the other way round on the way down) changed nothing: −0.09 if it agrees, −0.09 if not. A pattern found on NIFTY did not come back in the other markets.
+- **Gap zones are obstacles, not starting points.** Starts from a zone were not better. Starts with a zone close in front were worse (−0.20).
+- **The finished program, played over the same time with its own accounts:** indices ₹50,000 became ₹55,107 (107 trades, 46% won: nothing more than chance), crypto ₹1,457 (106 trades), stocks ₹46,004 (4 trades, the costs kept it out of most), commodities no trade.
+- **A mistake found on the way:** the first results were better (+0.04, and ₹126,459 in the indices), because options without a trade in that minute were bought at the price from before the move. Such purchases are impossible live, where only waiting sellers count.
+
+Also new: the open interest by strike of all stocks and commodities is read every five minutes. Now 1,728 strategies and 1.43 billion possible combinations.
+
 ## 1 January 2027, 10 PM: one more idea, 101 in all
 
 "Leader at 11:15", after a rule by tradewithkiru that the owner pointed to: two hours after the open, calls on the five stocks that are up most since the open. Details and the differences from his rule are in [SOURCES.md](SOURCES.md).

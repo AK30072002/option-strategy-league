@@ -38,6 +38,8 @@ class Own:
     closing: str = ""
     since: float = 0.0
     last: float = 0.0
+    lock: bool = False        # the premium decides, not a fixed target
+    top: float = 0.0
 
     def move(self, price: float) -> None:
         if self.far:

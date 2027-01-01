@@ -14,6 +14,7 @@ OPEN = 3
 LEAST = 1_000.0               # with less than this left under a limit there is no trade: one with a few rupees at risk shows nothing
 POOL = {"index": "india", "stock": "india", "mcx": "commodity", "crypto": "crypto"}
 POOLS = ("india", "commodity", "crypto")
+LOCK_FROM, LOCK_KEEP = 1.0, 2 / 3          # the premium lock: once the gain was as large as the planned loss, two thirds of the best gain are kept
 MODEL = "model"
 OWN = {f"model {p}": p for p in POOLS}            # since 31 December 2026: a model for each kind of market. The first one goes on unchanged beside them
 MODELS = (MODEL, *OWN)
@@ -47,6 +48,8 @@ class Position:
     last: float = 0.0         # what the option could be sold for
     exit: str = "plain"       # the way out (variants.EXITS)
     far: float = 0.0          # distance of a stop that follows the price
+    lock: bool = False        # no fixed target: the premium decides (locked)
+    top: float = 0.0          # the best price at which it could have been sold so far
 
 
 @dataclass(slots=True)
@@ -131,6 +134,13 @@ def opened(id_: int, who: str, pool: str, rule: str, market: str, group: str, si
     c = ch.contract
     return Position(id_, who, pool, rule, market, group, side, c, ch.lots, ch.pay, ch.pay * c.worth * ch.lots, charge(c, ch.pay, ch.lots, spot, True), spot, spot - side * stop,
                     spot + side * target, now + minutes * 60, now, ch.loss, why, signal, guess, last=ch.pay)
+
+
+def locked(p) -> bool:
+    """Watches what the option could be sold for, not the market: after a gain of one planned loss it is sold as soon as a third of the best gain is gone."""
+    p.top = max(p.top, p.last)
+    best = p.top - p.pay
+    return best * p.contract.worth * p.lots >= LOCK_FROM * p.risk and p.last <= p.pay + LOCK_KEEP * best
 
 
 def selling(p: Position, q: Quote | None, now: float) -> float | None:

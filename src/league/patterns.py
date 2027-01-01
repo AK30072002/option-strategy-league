@@ -471,3 +471,69 @@ def leader_1115(m, a):
     if not 120 <= m.since_open < 125 or m.key not in a.leaders or m.price <= max(m.day.o, m.vwap):
         return None
     return signal(m, 1, min(m.price - m.day.o, 1.5 * m.atr15), 3, 360 - m.since_open, f"{m.price / m.day.o - 1:+.1%} since the open, one of the five strongest stocks at 11:15")
+
+
+# -- the owner's own idea: catch the sudden move, mind the gap zones and the open interest in front of it, and do not give the gain back -----------
+def zone_ahead(m, side: int) -> float:
+    """How many usual 5-minute candles away is the next gap that a move against us left open (the drawn boxes)? 0: price stands in it. 99: none in the way."""
+    def find():
+        b, a, out = m.f5.tail(150), m.atr, []
+        n, c = len(b), [x.c for x in b]
+        for i in range(1, n - 1):
+            lo, hi = (b[i + 1].h, b[i - 1].l) if side > 0 else (b[i - 1].h, b[i + 1].l)
+            if hi - lo > 0.15 * a and not any((x > hi if side > 0 else x < lo) for x in c[i + 2:]):
+                out.append((lo, hi))
+        return out
+    far = [d for lo, hi in kept(m.f5, f"zones{side}", find) if (d := ((lo - m.price) if side > 0 else (m.price - hi)) / m.atr) > -0.3]
+    return max(0.0, min(far, default=99.0))
+
+
+def sellers_ahead(m, side: int) -> tuple[float, float, str] | None:
+    """The strikes in front of price where the most calls (or puts, on the way down) are open, and where the most were added today: how far away, in usual 5-minute candles.
+    Those who sold them lose money when price gets there, so they defend it. None if we do not know the open interest right now."""
+    if not m.strikes or m.ts - m.strikes[-1][0] > 900:
+        return None
+    _, calls, puts = m.strikes[-1]
+    now, old = (calls, (m.begun or (calls, puts))[0]) if side > 0 else (puts, (m.begun or (calls, puts))[1])
+    ahead = {k: v for k, v in now.items() if side * (k - m.price) >= -0.1 * m.atr and abs(k / m.price - 1) <= 0.04}
+    if not ahead:
+        return 99.0, 99.0, "no strike ahead"
+    most = max(ahead, key=lambda k: (ahead[k], -abs(k - m.price)))
+    added = {k: v - old.get(k, v) for k, v in ahead.items()}
+    new = max(added, key=lambda k: (added[k], -abs(k - m.price)))
+    far = lambda k: abs(k - m.price) / m.atr  # noqa: E731
+    return far(most), far(new) if added[new] > 0 else 99.0, f"most open {'calls' if side > 0 else 'puts'} at {most:g}" + (f", most added today at {new:g}" if added[new] > 0 else "")
+
+
+def oi_says(m, side: int) -> str:
+    """What happened to the open calls and puts close to the price in the last ten minutes. Only written down, so that we can see later whether it helps."""
+    now = m.strikes[-1]
+    old = next((x for x in m.strikes if now[0] - x[0] <= 660), now)
+    if old is now:
+        return "OI change not known yet"
+    near = sorted(now[1], key=lambda k: abs(k - m.price))[:7]
+    c, p = (sum(now[i].get(k, 0.0) - old[i].get(k, 0.0) for k in near if k in old[i]) for i in (1, 2))
+    both = sum(now[i].get(k, 0.0) for i in (1, 2) for k in near) or 1.0
+    return f"in {(now[0] - old[0]) / 60:.0f} min calls {c / both:+.1%}, puts {p / both:+.1%}, OI {'agrees' if side * (p - c) > 0 else 'does not agree'}"
+
+
+@rule("sudden_move", "Sudden move with open interest", "Price suddenly runs and leaves the range of the last 15 minutes, with the trend, with no open gap zone and no strike with many or many new open options close in front. No fixed target: once the gain is as large as the risk, two thirds of the best gain are kept",
+      "owner_sudden", rest=15, a_day=6, speeds=1, lock=True)
+def sudden_move(m, a):
+    if m.since_open < (5 if m.group == "crypto" else 20):
+        return None
+    run, b, s = m.moved(3), m.f1.tail(17), m.f15.last
+    side = 1 if run > 0 else -1
+    if abs(run) < 0.8 * m.atr or len(b) < 17:
+        return None
+    if m.price <= max(x.h for x in b[:-2]) if side > 0 else m.price >= min(x.l for x in b[:-2]):
+        return None
+    if side * (s.e9 - s.e21) <= 0 or side * (m.price - m.vwap) <= 0:
+        return None
+    zone = zone_ahead(m, side)
+    if zone <= 1:
+        return None
+    wall = sellers_ahead(m, side)
+    if wall is None or min(wall[:2]) <= 3:
+        return None
+    return signal(m, side, 1.5 * m.atr, 2, 120, f"{abs(run) / m.atr:.1f} candles in 3 minutes, " + (f"next gap zone {zone:.1f} candles away, " if zone < 99 else "no gap zone ahead, ") + f"{wall[2]}; {oi_says(m, side)}")

@@ -714,7 +714,19 @@ Two hours after the open the noise of the morning is over: buy calls on the five
 - Idea from: Kirubakaran Rajendran (tradewithkiru), [Intraday Trend Following Strategy](https://www.linkedin.com/pulse/intraday-trend-following-strategy-kirubakaran-rajendran), 2020. Only the excerpt in the web search was open to us: only long, entry at the close of 11:15, stop at the day's open, out by 3:20 PM. How he picks the stocks was not shown, so "the five that are up most" is our own choice.
 - Different from his rule: his stop at the day's open is often too far away for an option in a ₹50,000 account, so ours is at most 1.5 usual 15-minute candles away. Target three stops. Closed at 3:15 PM like all stock options here.
 
-## 102. Coin flip (yardstick, not an idea)
+## 102. Sudden move with open interest
+
+Price suddenly runs and leaves the range of the last 15 minutes, with the trend, with no open gap zone and no strike with many or many new open options close in front. No fixed target: once the gain is as large as the risk, two thirds of the best gain are kept.
+
+- Markets: indices, stocks, commodities, crypto. At most 6 signals per market and day, 15 minutes apart. Added on 1 January 2027.
+- Idea from: the owner of this test, from his own NIFTY chart of 29 December to 1 January with 14 marked moves, his gap zones, and his experience that a good gain was lost again while he waited for the target.
+- **Start:** at least 0.8 usual 5-minute candles in three minutes, beyond the high or low of the 15 minutes before. The 9 average is beyond the 21 average on 15-minute candles, and price is on the right side of the day's average price.
+- **Gap zones** (5-minute candles, a gap of more than 0.15 of a usual candle that no candle has closed beyond): none closer than one candle in front of price.
+- **Open interest by strike,** read live (indices and crypto about every 75 seconds, stocks and commodities every 5 minutes): the strike in front with the most open calls (puts on the way down) and the one where most were added today must both be more than three candles away. What calls and puts did in the last ten minutes is written down with each trade, but decides nothing.
+- **Way out:** stop at 1.5 usual candles. No fixed target. Once the option could be sold with a gain as large as the planned loss, it is sold as soon as a third of the best gain is gone. At the latest after two hours.
+- How it did on old prices: [CHANGES.md](CHANGES.md).
+
+## 103. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 

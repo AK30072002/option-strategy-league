@@ -21,7 +21,7 @@ from pathlib import Path
 from . import report
 from .accounts import POOLS
 from .clock import IST, at, hours, is_open, is_open_day, ist
-from .data import Crypto, India, Refused, nearest, token
+from .data import Crypto, India, Refused, nearest, sold, token
 from .engine import Engine
 from .feed import Feed, now_held
 from .model import KEYS
@@ -124,6 +124,8 @@ class Runner:
         self.heard: list[tuple[str, int, str]] = []
         self.lock = threading.Lock()
         self.chains: dict[str, list[tuple[float, ...]]] = {}
+        self.strikes: dict[str, tuple] = {}            # open calls and puts by strike, as read last
+        self.strikes_at = 0.0
         self.next: dict[str, float] = {}
         self.lost: dict[str, float] = {}
         self.missing: list[tuple] = []                 # markets whose history could not be read yet
@@ -208,23 +210,44 @@ class Runner:
                     for k, x in s.markets.items():
                         m = self.e.markets.get(k)
                         if x["group"] in ("index", "crypto") and m is not None and m.price and is_open(x["group"], now):
-                            near = nearest(s.chain(k, m.price, now), m.price)
+                            rows = s.chain(k, m.price, now)
+                            near, open_ = nearest(rows, m.price), sold(rows, now + (5 * 3600 if x["group"] == "crypto" else 0))
+                            if open_:
+                                with self.lock:
+                                    self.strikes[k] = (now, *open_)
                             if near:
                                 with self.lock:
                                     self.chains.setdefault(k, []).append((now, *near))
                                     self.chains[k] = self.chains[k][-30:]
+                self._all_strikes(now)
             except Exception as x:  # noqa: BLE001
                 log.warning("news or option chains: %s: %s", type(x).__name__, str(x)[:100])
             time.sleep(max(20.0, 75 - (time.time() - now)))
 
+    def _all_strikes(self, now: float) -> None:
+        """Every five minutes the open interest by strike of all stocks and commodities."""
+        if now - self.strikes_at < 290:
+            return
+        for s in list(self.sources):
+            if isinstance(s, India):
+                want = {k: m.price for k, x in s.markets.items() if x["group"] in ("stock", "mcx") and (m := self.e.markets.get(k)) is not None and m.price and is_open(x["group"], now)}
+                if want:
+                    self.strikes_at = now
+                    got = s.open_strikes(want, now)
+                    with self.lock:
+                        self.strikes |= {k: (now, *v) for k, v in got.items()}
+
     def _take(self, now: float) -> None:
         with self.lock:
             heard, self.heard = self.heard, []
+            strikes, self.strikes = self.strikes, {}
             chains = {k: list(v) for k, v in self.chains.items()}
         for k, tone, title in heard:
             if k in self.e.markets:
                 m = self.e.markets[k]
                 m.news = [*m.news[-20:], (now, tone, title)]
+        for k, x in strikes.items():
+            self.e.sold(x[0], k, x[1], x[2])
         for k, v in chains.items():
             old = next((x for x in v if x[0] >= now - 1000), v[-1])
             _, call, put, a, b, puts, calls, end, pain = v[-1]

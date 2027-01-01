@@ -227,6 +227,23 @@ class India:
                 out[c.key] = Quote(now, rows("buy"), rows("sell"), number(q.get("last_price")), number(q.get("oi")))
         return out
 
+    def open_strikes(self, prices: dict[str, float], now: float) -> dict[str, tuple[dict[float, float], dict[float, float]]]:
+        """For stocks and commodities: open calls and puts by strike, ten strikes around the price, of the nearest end date. About 18 questions for all of them."""
+        want: dict[str, list[Contract]] = {}
+        for k, spot in prices.items():
+            x = [c for c in self.markets[k]["options"] if c.symbol.split(" ")[0] == k] or self.markets[k]["options"]
+            end = min((c.expiry for c in x if c.expiry > now + 3600), default=None)
+            x = [c for c in x if c.expiry == end]
+            near = set(sorted({c.strike for c in x}, key=lambda s: abs(s - spot))[:10])
+            want[k] = [c for c in x if c.strike in near]
+        every, out = [c for x in want.values() for c in x], {}
+        q: dict[str, Quote] = {}
+        for i in range(0, len(every), 250):                       # one after the other, so that the prices never have to wait
+            q |= self.quotes(every[i:i + 250])
+        for k, x in want.items():
+            out[k] = sold([(c, q[c.key]) for c in x if c.key in q])
+        return {k: v for k, v in out.items() if v}
+
     def chain(self, key: str, spot: float, now: float) -> list[tuple[Contract, Quote]]:
         """Open interest around the price of an index, nearest end date."""
         x = self.markets[key]
@@ -335,6 +352,13 @@ class Crypto:
 
 def token() -> str:
     return (os.environ.get("UPSTOX_ACCESS_TOKEN") or os.environ.get("UPSTOX_ANALYTICS_TOKEN") or "").strip()
+
+
+def sold(rows: list[tuple[Contract, Quote]], after: float = 0.0) -> tuple[dict[float, float], dict[float, float]] | None:
+    """Open calls and open puts by strike, for the nearest end date after this moment."""
+    end = min((c.expiry for c, _ in rows if c.expiry > after), default=None)
+    calls, puts = ({c.strike: q.oi for c, q in rows if c.expiry == end and c.call is side and q.oi} for side in (True, False))
+    return (calls, puts) if len(calls) >= 3 and len(puts) >= 3 else None
 
 
 def nearest(rows: list[tuple[Contract, Quote]], spot: float) -> tuple[float, ...] | None:

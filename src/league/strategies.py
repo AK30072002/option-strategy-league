@@ -45,6 +45,7 @@ class Rule:
     a_day: int = 3                       # signals per market and day
     control: bool = False
     speeds: int = 3                      # 1: only with the usual candles, because time or orders decide, not candles
+    lock: bool = False                   # its own way out is the premium lock (accounts.locked), not a fixed target
 
 
 RULES: dict[str, Rule] = {}
