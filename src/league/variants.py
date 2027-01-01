@@ -1,7 +1,8 @@
 """The strategies in all their forms: idea × candle speed × way out × confirmation. Each form is a strategy with its own paper money.
 
 - Speed: the usual candles (5, 15, 60 minutes), short ones (3, 10, 30) or long ones (10, 30, 120).
-- Way out: "plain" (the stop and target of the idea), "quick" (a near target of 0.7 stops: wins often, wins little) or "run" (no target; the stop follows the price).
+- Way out: "plain" (the stop and target of the idea), "quick" (a near target of 0.7 stops: wins often, wins little), "run" (no target; the stop follows the price)
+  or "lock" (no target; once the option gained as much as was at risk, two thirds of its best gain are kept. Since 1 January 2027).
 - Confirmation: every signal, or only those where at least two of three agree: the trend of the larger candles, high volume, and orders on the same side."""
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from .market import SPEEDS
 from .options import Contract
 from .strategies import RULES
 
-EXITS = ("plain", "quick", "run")
+EXITS = ("plain", "quick", "run", "lock")
 QUICK = 0.7
 
 
@@ -66,5 +67,5 @@ ALL = [f for r in RULES.values() if not r.control for s in range(r.speeds) for x
 
 def title(k: str) -> str:
     rule, speed, exit, *sure = k.split("~")
-    more = [w for w in ({"fast": "short candles", "slow": "long candles"}.get(speed), {"quick": "near target", "run": "stop follows"}.get(exit), "confirmed" if sure else None) if w]
+    more = [w for w in ({"fast": "short candles", "slow": "long candles"}.get(speed), {"quick": "near target", "run": "stop follows", "lock": "premium lock"}.get(exit), "confirmed" if sure else None) if w]
     return RULES[rule].name + (f" ({', '.join(more)})" if more else "")

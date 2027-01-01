@@ -1,6 +1,6 @@
 # Option strategy league
 
-1,728 option strategies made from 102 ideas, and combinations of two to six of them (1.43 billion are possible), compete for six months (29 December 2026 to 29 June 2027) on **live prices with paper money**. **NIFTY and stocks, commodities, and crypto are kept apart:** each has its own accounts, its own ranking and its own learning model, because a strategy that works in one market often fails in another.
+2,328 option strategies made from 103 ideas, and combinations of two to six of them (1.52 billion are possible), compete for six months (29 December 2026 to 29 June 2027) on **live prices with paper money**. **NIFTY and stocks, commodities, and crypto are kept apart:** each has its own accounts, its own ranking and its own learning model, because a strategy that works in one market often fails in another.
 
 **Results: branch [results](../../tree/results)** (new every 15 minutes): [NIFTY and stocks](../../blob/results/nifty-and-stocks.md) · [Commodities](../../blob/results/commodities.md) · [Crypto](../../blob/results/crypto.md), and one page for each day.
 
@@ -12,9 +12,9 @@
 
 | Account | Money | Markets |
 |---|---:|---|
-| each of the 1,728 strategies, NIFTY and stocks | ₹50,000 | NIFTY, Bank NIFTY, NIFTY Financial Services, NIFTY Midcap Select, SENSEX, and every stock with options on the NSE |
-| each of the 1,728 strategies, commodities | ₹50,000 | gold, silver, crude oil, natural gas (MCX) |
-| each of the 1,728 strategies, crypto | ₹50,000 | Bitcoin and Ethereum (Delta Exchange India) |
+| each of the 2,328 strategies, NIFTY and stocks | ₹50,000 | NIFTY, Bank NIFTY, NIFTY Financial Services, NIFTY Midcap Select, SENSEX, and every stock with options on the NSE |
+| each of the 2,328 strategies, commodities | ₹50,000 | gold, silver, crude oil, natural gas (MCX) |
+| each of the 2,328 strategies, crypto | ₹50,000 | Bitcoin and Ethereum (Delta Exchange India) |
 | each combination of two to six | three times ₹50,000 | the same three kinds of market |
 | three models, one for each kind of market, since 31 December | ₹50,000 each | only their own |
 | the first model, unchanged for comparison | ₹50,000 | all of them |
@@ -29,12 +29,12 @@ At most ₹2,500 planned loss in one trade, three trades at a time, no new trade
 4. **At midnight the models learn,** each only from its own markets. Reward: the result of each signal after costs. It adjusts a table of expectations (strategy × situation), what each pair of strategies earns beyond that, and a weight for each strategy. Same results in, same weights out.
 5. **The next day it chooses:** a signal is bought only if the model expects a gain after costs in this situation. Until a model has seen five days of its own markets it follows only what at least two strategies say within 15 minutes, with half the risk.
 
-## From 102 ideas to 1,728 strategies
+## From 103 ideas to 2,328 strategies
 
 There are not a thousand different ideas on social media: the same few dozen come back with other settings. So the settings are tried in an orderly way. Each idea runs
 
 - with three **speeds**: candles of 5, 15 and 60 minutes, short ones (3, 10, 30) or long ones (10, 30, 120),
-- with three **ways out**: its own target; a near target, which wins often but little; or no target and a stop that follows the price,
+- with four **ways out**: its own target; a near target, which wins often but little; no target and a stop that follows the price; or the premium lock: no target, but once the option gained as much as was at risk, two thirds of its best gain are kept (since 1 January 2027),
 - **with and without confirmation**: at least two of larger trend, high volume, and orders on the same side.
 
 Nine ideas depend on the clock or on orders, not on candles. They have one speed.

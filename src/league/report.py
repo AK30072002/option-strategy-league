@@ -102,7 +102,7 @@ def small(e: Engine, pool: str) -> list[str]:
     out = [f"## All {len(variants.ALL):,} strategies in this market", "", f"{len(forms):,} have closed a trade here: {sum(p.done > 0 for p in forms):,} are ahead, {sum(p.done < 0 for p in forms):,} behind.", "", _best(e, "form", 12, pool), ""]
     ways = [(x, [p for k, p in c.every("form", pool) if k.split("~")[2] == x]) for x in variants.EXITS]
     if forms:
-        out += ["By their way out:", "", table(["Way out", "Trades", "Won", "Average"], [[{"plain": "own target", "quick": "near target", "run": "stop follows the price"}[x], f"{(n := sum(p.trades for p in ps)):,}", share(sum(p.won for p in ps), n), f"{sum(p.r for p in ps) / max(1, n):+.3f}"] for x, ps in ways]), ""]
+        out += ["By their way out:", "", table(["Way out", "Trades", "Won", "Average"], [[{"plain": "own target", "quick": "near target", "run": "stop follows the price", "lock": "premium lock"}[x], f"{(n := sum(p.trades for p in ps)):,}", share(sum(p.won for p in ps), n), f"{sum(p.r for p in ps) / max(1, n):+.3f}"] for x, ps in ways]), ""]
     out += ["## Combinations in this market", "", f"With a closed trade: {c.count(2, 1, pool):,} pairs, {c.count(3, 1, pool):,} triples. With at least {LEAST} trades: " + ", ".join(f"{c.count(n, LEAST, pool):,} of {WORDS[n]}" for n in WORDS) + ".", ""]
     for n in WORDS:
         x = _best(e, n, 6, pool)
@@ -134,10 +134,10 @@ def small_rows(e: Engine, kind: str) -> str:
 
 
 def signal_rows(e: Engine) -> str:
-    out = ["id,strategy,candles,confirmed,market,side,contract,lots,time,option_price,planned_loss,result_own_target,result_near_target,result_following_stop,agreed\n"]
+    out = ["id,strategy,candles,confirmed,market,side,contract,lots,time,option_price,planned_loss,result_own_target,result_near_target,result_following_stop,result_premium_lock,agreed\n"]
     for x in e.log.values():
         n = x[-1]
-        out.append(f"{x[0]},{x[1]},{SPEEDS[x[2]] or 'usual'},{'yes' if x[3] else 'no'},{x[4]},{'call' if x[5] > 0 else 'put'},{x[6]},{x[7]},{ist(x[8]):%Y-%m-%d %H:%M:%S},{x[9]:.2f},{x[10]:.2f},{n.get('plain', '')},{n.get('quick', '')},{n.get('run', '')},{' '.join(x[-2])}\n")
+        out.append(f"{x[0]},{x[1]},{SPEEDS[x[2]] or 'usual'},{'yes' if x[3] else 'no'},{x[4]},{'call' if x[5] > 0 else 'put'},{x[6]},{x[7]},{ist(x[8]):%Y-%m-%d %H:%M:%S},{x[9]:.2f},{x[10]:.2f},{n.get('plain', '')},{n.get('quick', '')},{n.get('run', '')},{n.get('lock', '')},{' '.join(x[-2])}\n")
     return "".join(out)
 
 
@@ -268,10 +268,10 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
                   [[i, title(r["key"]), *(rs(r["by"][p].done) if p in r["by"] and r["by"][p].trades else "–" for p in POOLS), f"**{rs(r['total'])}**", rs(r["today"]), r["trades"], share(r["won"], r["trades"]), rs(r["costs"], False)] for i, r in enumerate(x, 1)], (1,)), ""]
     ideas = len(KEYS)
     out += [f"## The {len(variants.ALL):,} strategies and their combinations", "",
-            f"Each of the {ideas} ideas runs with usual, short and long candles, with three ways out (its own target; a near target that wins often but little; a stop that follows the price), and once more only when at least two of these agree: larger trend, high volume, orders on the same side.", "",
+            f"Each of the {ideas} ideas runs with usual, short and long candles, with four ways out (its own target; a near target that wins often but little; a stop that follows the price; the premium lock, which keeps two thirds of a good gain), and once more only when at least two of these agree: larger trend, high volume, orders on the same side.", "",
             f"From {ideas} ideas {sum(comb(ideas, n) for n in range(2, 7)):,} combinations of two to six are possible. One buys when all its strategies want the same side of the same market within 15 minutes. Pairs and triples are followed live. "
             f"Those of four, five and six are counted from the list of signals every hour, if they have traded at least {LEAST} times" + ("." if e.combos.full else "; there are so many that only the most frequent ones of each size are counted."), "",
-            "The best ones of each market stand on its page. All of them, once a day: [strategies.csv](strategies.csv) and [combinations.csv](combinations.csv). Every signal with its three results: folder [signals](signals).", "", *_named(e)]
+            "The best ones of each market stand on its page. All of them, once a day: [strategies.csv](strategies.csv) and [combinations.csv](combinations.csv). Every signal with its four results: folder [signals](signals).", "", *_named(e)]
     if e.history:
         out += ["## Day by day", "", "Result of all ideas, and in brackets of the market's own model.", "", table(["Day", *(KIND[p] for p in POOLS), "First model"], [[h["day"], *(f"{rs(sum(v for k, v in h['markets'][p]['money'].items() if k in KEYS))} ({rs(h['markets'][p]['model'])})" if h.get("markets") else "–" for p in POOLS), f"{rs(h['model'])} ({h['model_trades']} trades)"] for h in reversed(e.history)]), "",
                 "One page for each day: folder [days](days).", ""]

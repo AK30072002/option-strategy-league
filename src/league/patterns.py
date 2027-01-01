@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 
 from .clock import new_york
-from .strategies import broke, fresh, rule, signal, trend, turned
+from .strategies import Signal, broke, fresh, rule, signal, trend, turned
 
 
 def kept(f, name: str, find):
@@ -474,17 +474,20 @@ def leader_1115(m, a):
 
 
 # -- the owner's own idea: catch the sudden move, mind the gap zones and the open interest in front of it, and do not give the gain back -----------
-def zone_ahead(m, side: int) -> float:
-    """How many usual 5-minute candles away is the next gap that a move against us left open (the drawn boxes)? 0: price stands in it. 99: none in the way."""
+def zone_ahead(m, side: int, f=None) -> float:
+    """How many usual 5-minute candles away is the next gap that a move against us left open (the drawn boxes)? 0: price stands in it. 99: none in the way.
+    Looked for in the 5-minute candles, or in those of another length (f)."""
+    f = f or m.f5
+
     def find():
-        b, a, out = m.f5.tail(150), m.atr, []
+        b, a, out = f.tail(150), m.atr if f is m.f5 else m.atr15, []
         n, c = len(b), [x.c for x in b]
         for i in range(1, n - 1):
             lo, hi = (b[i + 1].h, b[i - 1].l) if side > 0 else (b[i - 1].h, b[i + 1].l)
             if hi - lo > 0.15 * a and not any((x > hi if side > 0 else x < lo) for x in c[i + 2:]):
                 out.append((lo, hi))
         return out
-    far = [d for lo, hi in kept(m.f5, f"zones{side}", find) if (d := ((lo - m.price) if side > 0 else (m.price - hi)) / m.atr) > -0.3]
+    far = [d for lo, hi in kept(f, f"zones{side}", find) if (d := ((lo - m.price) if side > 0 else (m.price - hi)) / m.atr) > -0.3]
     return max(0.0, min(far, default=99.0))
 
 
@@ -537,3 +540,44 @@ def sudden_move(m, a):
     if wall is None or min(wall[:2]) <= 3:
         return None
     return signal(m, side, 1.5 * m.atr, 2, 120, f"{abs(run) / m.atr:.1f} candles in 3 minutes, " + (f"next gap zone {zone:.1f} candles away, " if zone < 99 else "no gap zone ahead, ") + f"{wall[2]}; {oi_says(m, side)}")
+
+
+@rule("box_gap", "Fall, box, gap: buy the return", "After a strong fall (or rise) along a line price rests in a narrow box for at least two hours; a strong 15-minute candle breaks out against the fall and leaves a gap. Bought is the first return into that gap. Stop behind the box, target: the next open gap zone",
+      "owner_box", rest=60, a_day=2)
+def box_gap(m, a):
+    def find():
+        b, u, out = m.f15.tail(75), m.atr15, []
+        if len(b) < 50 or not u > 0:
+            return out
+        step = min(y.t - x.t for x, y in zip(b, b[1:]))
+        for j in range(len(b) - 2, max(len(b) - 14, 40), -1):                         # the breakout candle; the one after it is finished too
+            x, y, z = b[j - 1], b[j], b[j + 1]
+            if z.t - x.t != 2 * step or m.ts - z.t > 4 * 3600:
+                continue                                                                # a night lies between them, or between the gap and now
+            for side in (1, -1):
+                top, bottom = (z.l, x.h) if side > 0 else (z.h, x.l)
+                if side * (top - bottom) < 0.1 * u or side * y.body < 0.8 * u:
+                    continue
+                hi, lo, n = x.h, x.l, 0
+                for q in range(j - 1, j - 31, -1):                                      # the longest quiet stretch before it
+                    h, l = max(hi, b[q].h), min(lo, b[q].l)
+                    if h - l > 3 * u:
+                        break
+                    hi, lo, n = h, l, n + 1
+                lead = b[max(0, j - n - 30):j - n]
+                if n < 8 or not lead or side * (y.c - (hi if side > 0 else lo)) <= 0:
+                    continue
+                leg = (max(q.h for q in lead) - hi) if side > 0 else (lo - min(q.l for q in lead))
+                later = b[j + 2:]
+                if leg < 4 * u or any((q.l <= top) if side > 0 else (q.h >= top) for q in later) or max((side * ((q.h if side > 0 else q.l) - top) for q in later), default=0) > 6 * u:
+                    continue
+                out.append((side, top, lo if side > 0 else hi, n, leg / u))
+        return out
+    for side, top, edge, n, leg in kept(m.f15, "box_gap", find):
+        stop = side * (m.price - edge) + 0.1 * m.atr15
+        if side * (m.price - top) <= 0 and 0.4 * m.atr15 < stop <= 8 * m.atr:             # wider than other ideas may have it: behind the whole box
+            far = zone_ahead(m, side, m.f15) * m.atr                                    # the next 15-minute gap zone in the way is the target, if it is worth it
+            goal = 2 * stop if far >= 99 * m.atr else min(far, 4 * stop)
+            if goal < 1.2 * stop:
+                return None
+            return Signal(side, stop, goal, 240, f"{'fall' if side > 0 else 'rise'} of {leg:.0f} candles, {n} candles in a box, then the first return into the gap of the breakout")

@@ -44,7 +44,7 @@ class Taste:
 # NIFTY and stocks: all ideas but the 21 of the second search. On old prices those did not make the model better, so they first have to show something live.
 SECOND = frozenset(k for k, r in RULES.items() if r.look.__module__.endswith(".patterns"))
 # Only watched: these run with their own accounts. No model buys them, learns from them, or counts them as another voice.
-WATCHED = frozenset({"leader_1115", "sudden_move"})
+WATCHED = frozenset({"leader_1115", "sudden_move", "box_gap"})
 FIRST = frozenset(k for k, r in RULES.items() if k not in SECOND and not r.control and {"index", "stock"} & set(r.groups))
 # Commodities: the ideas that spoke often enough from September to December 2026, without the fifteen that did worst.
 METALS_AND_ENERGY = frozenset("""
@@ -88,7 +88,7 @@ class Engine:
         self.own: dict[str, Own] = {}                        # the trades of the signals themselves, three for each: one for every way out
         self.combos = Combos()
         self.ways: dict[int, dict[str, float]] = {}          # signal -> results of its trades in units of the planned loss
-        self.log: dict[int, list] = {}                       # signal -> its line in the list of the day, with the three results in rupees
+        self.log: dict[int, list] = {}                       # signal -> its line in the list of the day, with the four results in rupees
         self.deeps: list[list] = []                          # signals of today with at least three others: the material for combinations of four to six
         self.model = Model()                                 # the first one, unchanged, to compare
         self.brains = {who: Model(DAY) for who in OWN}       # one for each kind of market. It learns only from the signals of its own markets
@@ -173,7 +173,7 @@ class Engine:
         ask |= {o.contract.key: (o.contract, o.market) for o in over if is_open(o.group, now)}
         ask |= {c.key: (c, k) for (k, _), x in cs.items() for c in x}
         for p in (*(p for _, p in self._open()), *self.own.values()):
-            if p.contract.key not in ask and is_open(p.group, now) and not ((q := self.quotes.get(p.contract.key)) and now - q.ts < (9 if p.lock else 45)):
+            if p.contract.key not in ask and is_open(p.group, now) and not ((q := self.quotes.get(p.contract.key)) and now - q.ts < (9 if p.lock and isinstance(p, Position) else 45)):
                 ask[p.contract.key] = (p.contract, p.market)
         self._quote(ask)
         self._sell(now, ends)
@@ -301,7 +301,7 @@ class Engine:
                 continue
             del self.own[o.id]
             net = got * c.worth * o.lots - o.paid - charge(c, got, o.lots, m.price if m else o.spot, False)
-            signal = int(o.id.rstrip("qr"))
+            signal = int(o.id.rstrip("qrl"))
             self.ways.setdefault(signal, {})[o.exit] = round(net / o.risk, 4)
             self.combos.close(o.id, net, o.risk)
             line = self.log.get(signal)
@@ -374,7 +374,7 @@ class Engine:
             dear = got.points > DEAR * f.stop                 # still followed to its end, so that it can be checked whether this is right
             for x in EXITS if real else EXITS[:1]:
                 o = Own(own_id(f.id, x), x, f.market, f.group, f.side, c, got.lots, got.pay, paid, fee, got.loss, price, price - f.side * f.stop, price + f.side * (QUICK * f.stop if x == "quick" else f.target),
-                        f.stop if x == "run" else 0.0, f.until, now, last=got.pay, lock=x == "plain" and RULES[f.rule].lock)
+                        f.stop if x == "run" else 0.0, f.until, now, last=got.pay, lock=x == "lock" or (x == "plain" and RULES[f.rule].lock))
                 self.own[o.id] = o
                 if real and not dear:
                     keys = forms(f.rule, f.speed, x, sure)
@@ -482,7 +482,7 @@ class Engine:
         self.combos.new_day(self.day)
         self.day = ist(now).date()
         left = {f.id for f in self.following}
-        left |= {int(k.rstrip("qr")) for k in self.own}
+        left |= {int(k.rstrip("qrl")) for k in self.own}
         self.ways = {k: v for k, v in self.ways.items() if k in left}
         self.log = {k: v for k, v in self.log.items() if k in left}
         self.deeps = []

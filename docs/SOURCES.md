@@ -4,7 +4,7 @@ The ideas come from public pages, videos and social media. The exact rules are o
 
 Every trade buys a call or a put. The stop and the target are prices of the market, not of the option. The stop is kept between 0.8 and 5 usual 5-minute candles. Indian trades are closed the same day.
 
-Each idea runs in up to 18 forms: usual, short and long candles, three ways out, with and without confirmation ([variants.py](../src/league/variants.py)). Combinations of two to six ideas run as well ([combos.py](../src/league/combos.py), [deep.py](../src/league/deep.py)).
+Each idea runs in up to 24 forms: usual, short and long candles, four ways out (the premium lock since 1 January 2027), with and without confirmation ([variants.py](../src/league/variants.py)). Combinations of two to six ideas run as well ([combos.py](../src/league/combos.py), [deep.py](../src/league/deep.py)).
 
 ## 1. Opening range breakout, 15 minutes
 
@@ -726,7 +726,16 @@ Price suddenly runs and leaves the range of the last 15 minutes, with the trend,
 - **Way out:** stop at 1.5 usual candles. No fixed target. Once the option could be sold with a gain as large as the planned loss, it is sold as soon as a third of the best gain is gone. At the latest after two hours.
 - How it did on old prices: [CHANGES.md](CHANGES.md).
 
-## 103. Coin flip (yardstick, not an idea)
+## 103. Fall, box, gap: buy the return
+
+After a strong fall (or rise) along a line price rests in a narrow box for at least two hours; a strong 15-minute candle breaks out against the fall and leaves a gap. Bought is the first return into that gap. Stop behind the box, target: the next open gap zone.
+
+- Markets: indices, stocks, commodities, crypto. At most 2 signals per market and day, 60 minutes apart. Added on 2 January 2027.
+- Idea from: the owner of this test, his NIFTY chart of 30 and 31 December 2026 ("trend line, gap, consolidation").
+- **Fall:** at least four usual 15-minute candles from the last high to the top of the box. **Box:** at least eight candles within three usual candles. **Breakout:** a body of at least 0.8 of a usual candle that closes beyond the box; the gap is at least a tenth of a usual candle. The return must come within four hours on the same day. Without a gap zone in front the target is two stops; if the zone is nearer than 1.2 stops, nothing is bought.
+- How it did on old prices: [CHANGES.md](CHANGES.md).
+
+## 104. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 
@@ -737,6 +746,7 @@ Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 
 - **CME gap of Bitcoin:** the futures exchange in Chicago no longer closes at the weekend for Bitcoin, so there is no new gap each week ([Ledger Academy](https://www.ledger.com/academy/topics/economics-and-regulation/cme-gap-funding-rates)).
 - **Selling straddles, strangles and spreads:** this test only buys options. Selling them can lose far more than was paid.
+- **Option chain guide by anuvamshishetty** ([Instagram post](https://www.instagram.com/p/DhpWd5JDpRc/), four pictures, sent by the owner on 1 January 2027): premium and open interest together (buildup, unwinding, covering), the put-call ratio, max pain. Max pain and the heavier side of the chain are ideas 100 and 73. The rest was tested and brought nothing, see [CHANGES.md](CHANGES.md).
 - **tradewithkiru (Kirubakaran Rajendran), looked at on 1 January 2027** through his [website and blog](https://www.kirubakaranrajendran.com/blog/), because Instagram asks programs not to read his profile. Most of what he trades is **selling** options (straddles at 9:16 or 9:20, iron condors, Bitcoin options of the day), which this test does not do. His filter for trending and sideways markets, the [Kaufman efficiency ratio](https://www.kirubakaranrajendran.com/blog/kaufman-efficiency-ratio-trending-sideways-markets/), is the same measure that our idea "Clean momentum" uses since the first day. Buying the biggest loser of the day and selling it tomorrow needs a night, and this test closes Indian trades the same day.
 - **Same-day "hero zero" options:** the options that end the same day lose most of their value in hours. Idea "Expiry day, last hours" follows the same move with options of the next date.
 - **Reels that promise 87% or 92% winners** without showing a rule: there is nothing to test.

@@ -1,5 +1,26 @@
 # What was changed during the test, and why
 
+## 2 January 2027: the premium lock for all ideas, and the owner's second structure
+
+**Premium lock.** Every idea now has a fourth way out beside its own target, the near target and the stop that follows the price: no target, but once the option could be sold with a gain as large as the planned loss, it is sold as soon as a third of the best gain is gone. Asked for by the owner, because it did better than waiting in the test of 1 January. Each of these forms has its own paper money and begins at zero. The models do not use it. Now 2,328 strategies and 1.52 billion possible combinations.
+
+**Idea 103, "Fall, box, gap: buy the return",** after the owner's chart. It is only watched: no model buys it, learns from it or counts it. Tested before, in units of the planned loss, index or stock prices with small costs, without the costs of options:
+
+| Market | Trades | Won | Average |
+|---|---:|---:|---:|
+| **The rule as built:** NIFTY 2008 to February 2023 | 119 | 45% | −0.09 (±0.09) |
+| NIFTY 2023 to 2026 | 29 | 41% | −0.06 (±0.17) |
+| 45 stocks 2017 to February 2023 | 1,103 | 49% | +0.03 (±0.03) |
+| **Target always two stops:** NIFTY 2008 to February 2023 | 539 | 46% | −0.00 (±0.04) |
+| NIFTY 2023 to 2026 | 113 | 45% | +0.01 (±0.07) |
+| 45 stocks 2017 to February 2023 | 5,532 | 48% | +0.00 (±0.01) |
+| Bank NIFTY 2023 to 2026 | 94 | 40% | −0.19 (±0.08) |
+
+- **No edge in either direction.** A first result of +0.36 for buying the breakout at once was an error: whether it leaves a gap is known only one candle later. Without that knowledge: +0.08 (±0.06) on NIFTY, −0.01 (±0.02) in stocks.
+- The stop behind the box was better than a near one behind the gap (−0.05 to −0.08).
+
+**Premium and open interest together** (option next to the price, last 15 minutes, about 19,600 moments from 9 November to 1 January): when calls and puts said the same, price went on in the next half hour by +0.14 of a usual 5-minute candle on NIFTY and Bank NIFTY (about three points of NIFTY, less than the costs), +0.08 in stocks, nothing in commodities and crypto. The put-call ratio showed no reliable direction.
+
 ## 1 January 2027, night: the owner's own idea, 102 in all, and a new way out
 
 The owner marked 14 sudden moves of NIFTY (29 December to 1 January) together with gap zones, and told how he lost money: he waited for the target, and the option fell back to the stop. Asked for: catch such moves in all markets, read the open interest live, test it on old prices, add it as one strategy. The rule is number 102 in [SOURCES.md](SOURCES.md).

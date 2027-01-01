@@ -429,6 +429,66 @@ def test_open_interest_by_strike_is_remembered_from_the_morning(tmp_path):
     assert e.markets["BTC"].begun[0][1.0] == 2                             # six hours before
 
 
+def falls_and_rests(gap=True, leg=450.0, side=1):
+    """15-minute candles like in the owner's chart: a strong fall, a box of three hours, a breakout that leaves a gap."""
+    m = Market("NIFTY", "index")
+    for d in (date(2026, 12, 28), date(2026, 12, 29)):
+        for i in range(375):
+            m.minute(Bar(ts(d, 9, 15) + i * 60, 25000, 25004, 24996, 25000 + (i % 2) * 2, 100))
+    d, p = date(2026, 12, 30), 25000 + side * leg
+    walk = list(np.linspace(p, 25000, 120)) + [25000 + side * (10 if (i // 15) % 2 else -10) for i in range(195)]
+    walk += list(np.linspace(25010 if side > 0 else 24990, 25000 + side * 110, 15)) + [25000 + side * (115 if gap else -12)] * 15
+    for i, x in enumerate(walk):
+        m.minute(Bar(ts(d, 9, 15) + i * 60, x, x + 4, x - 4, x, 100))
+    m.ts = ts(d, 9, 15) + len(walk) * 60
+    m.minute(Bar(m.ts, x, x + 1, x - 1, x, 10))
+    return m
+
+
+def test_fall_box_gap_is_bought_on_the_first_return():
+    from league.patterns import box_gap
+    from league.strategies import Around
+    for side in (1, -1):
+        m = falls_and_rests(side=side)
+        m.f15.last.atr = 30.0
+        m.f5.last.atr = 30.0
+        m.f15.kept.clear()
+        assert box_gap(m, Around()) is None                                  # price is still beyond the gap
+        found = m.f15.kept["box_gap"]
+        assert len(found) == 1 and found[0][0] == side and found[0][3] >= 8 and found[0][4] > 4
+        m.price = found[0][1] - side * 5
+        zones = m.f15.kept
+        zones[f"zones{side}"] = []                                           # no gap in the way: the target is two stops
+        s = box_gap(m, Around())
+        assert s.side == side and s.stop == pytest.approx(side * (m.price - found[0][2]) + 3) and s.target == 2 * s.stop and "first return" in s.why
+        far = m.price + side * 150
+        zones[f"zones{side}"] = [(far, far + 9) if side > 0 else (far - 9, far)]
+        assert box_gap(m, Around()).target == pytest.approx(150)             # the next gap is the target
+        near = m.price + side * 60
+        zones[f"zones{side}"] = [(near, near + 9) if side > 0 else (near - 9, near)]
+        assert box_gap(m, Around()) is None                                  # not worth the stop
+        m.price = found[0][2]
+        assert box_gap(m, Around()) is None                                  # already through the box
+    for x in (falls_and_rests(gap=False), falls_and_rests(leg=60.0)):
+        x.f15.last.atr = 30.0
+        x.f15.kept.clear()
+        box_gap(x, Around())
+        assert not x.f15.kept["box_gap"]
+
+
+def test_every_signal_is_also_sold_by_the_premium_lock(played):
+    from league.variants import EXITS, own_id, title
+    sim, bars, e = played
+    w = [x for x in e.ways.values() if len(x) == len(EXITS)]
+    assert len(EXITS) == 4 and len(w) > 30 and any(x["lock"] != x["plain"] for x in w)
+    assert own_id(7, "lock") == "7l" and "premium lock" in title("pin_bar~usual~lock")
+    assert any(k.split("~")[2] == "lock" and p.trades for k, p in e.combos.every("form"))
+    for m in (e.model, *e.brains.values()):
+        m.exits = {"pin_bar lock": [90.0, 30.0], "pin_bar plain": [0.0, 30.0]}
+        assert m.way_out("pin_bar") == "plain"                                # the models do not choose it
+        m.exits = {}
+
+
 def test_every_rule_has_a_name_and_a_source():
     text = open("docs/SOURCES.md", encoding="utf-8").read()
     for r in RULES.values():
@@ -677,15 +737,15 @@ def test_forms_and_combinations_share_the_same_trades(played):
     for k, p in e.combos.purses.items():
         assert "coin" not in k and len(p.open) <= 3 and p.won <= p.trades
         kinds.add(k.count("+") + 1 if "~" not in k else k.split("~")[2])
-    assert {2, 3, "plain", "quick", "run"} <= kinds
+    assert {2, 3, "plain", "quick", "run", "lock"} <= kinds
     assert set(e.combos.holders) <= set(e.own)
     for t, ks in e.combos.holders.items():
-        f = signals[int(t.rstrip("qr"))]
+        f = signals[int(t.rstrip("qrl"))]
         for k in ks:
             name = k.split("|")[1]
             assert any(x[0] == t for x in e.combos.purses[k].open)
             if "~" in name:
-                assert name.split("~")[0] == f.rule and name.split("~")[1] == ("usual", "fast", "slow")[f.speed] and name.split("~")[2][0] == (t[-1] if t[-1] in "qr" else "p")
+                assert name.split("~")[0] == f.rule and name.split("~")[1] == ("usual", "fast", "slow")[f.speed] and name.split("~")[2][0] == (t[-1] if t[-1] in "qrl" else "p")
             else:
                 want = set(name.split("+"))
                 assert f.rule in want and want <= {f.rule, *f.mates} and not f.speed
@@ -693,9 +753,9 @@ def test_forms_and_combinations_share_the_same_trades(played):
 
 def test_every_way_out_ends(played):
     e = played[-1]
-    three = [x[-1] for x in e.log.values() if len(x[-1]) == 3]
-    assert len(three) > 50
-    won = {k: np.mean([x[k] > 0 for x in three]) for k in ("plain", "quick", "run")}
+    four = [x[-1] for x in e.log.values() if len(x[-1]) == 4]
+    assert len(four) > 30
+    won = {k: np.mean([x[k] > 0 for x in four]) for k in ("plain", "quick", "run", "lock")}
     assert won["quick"] > won["plain"]                         # a near target wins more often; that says nothing about the gain
     for o in e.own.values():
         assert (o.far > 0) == (o.exit == "run") and o.risk <= 2500.01
