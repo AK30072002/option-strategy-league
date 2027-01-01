@@ -501,6 +501,52 @@ def listing():
     return {"NSE": nse, "BSE": [], "MCX": mcx}
 
 
+def test_open_interest_is_read_first_where_something_happens(tmp_path, monkeypatch):
+    from types import SimpleNamespace as S
+
+    from league.run import Runner
+    lists, asked = listing(), []
+
+    def get(url, headers=None, tries=3, timeout=12):
+        for x, rows in lists.items():
+            if url.endswith(f"/{x}.json.gz"):
+                return gzip.compress(json.dumps(rows).encode())
+        from urllib.parse import unquote
+        keys = unquote(url.split("instrument_key=")[1]).split(",")
+        asked.append(keys)
+        return json.dumps(dict(data={k: dict(instrument_token=k, last_price=50.0, oi=1000.0, depth={}) for k in keys})).encode()
+    now = ts(date(2026, 12, 30), 11)
+    i = data.India("secret", get)
+    i.load(now)
+    r = Runner(tmp_path, now + 9999, now + 9999, False)
+    r.sources = [i]
+    market = lambda g, p, run: S(group=g, price=p, atr=1.0, moved=lambda n: run)  # noqa: E731
+    r.e.markets = {"NIFTY": market("index", 25010.0, 0.1), "TCS": market("stock", 3105.0, 0.1), "CRUDEOIL": market("mcx", 7480.0, 0.0)}
+    r.read_strikes(now)
+    assert set(r.strikes) == {"NIFTY", "TCS", "CRUDEOIL"} and any("|T" in k for x in asked for k in x)       # the first time everything
+    r.strikes.clear(), asked.clear()
+    r.read_strikes(now + 15)
+    assert set(r.strikes) == {"NIFTY", "CRUDEOIL"} and not any("FO|T" in k for x in asked for k in x)       # a quiet stock can wait
+    r.e.markets["TCS"] = market("stock", 3105.0, -0.5)
+    r.strikes.clear()
+    r.read_strikes(now + 30)
+    assert set(r.strikes) == {"NIFTY", "TCS", "CRUDEOIL"}                                                   # now it begins to move
+    monkeypatch.setattr(i.live, "used", lambda: 0.9)
+    r.strikes.clear(), asked.clear()
+    r.read_strikes(now + 45)
+    assert not asked and not r.strikes                                                                       # close to the limit the prices come first
+    r.read_strikes(now + 106)
+    assert set(r.strikes) == {"NIFTY", "TCS", "CRUDEOIL"} and "used" in r.state["Open interest by strike"]
+
+
+def test_the_limit_knows_how_much_of_it_is_used():
+    x = data.Limit((100, 1), (10, 60))
+    assert x.used() == 0
+    for _ in range(4):
+        x.wait()
+    assert x.used() == pytest.approx(0.4)
+
+
 def test_india_reads_prices_and_finds_options():
     lists, volume = listing(), {"n": 1000}
 

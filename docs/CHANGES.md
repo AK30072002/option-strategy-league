@@ -21,7 +21,7 @@ The owner marked 14 sudden moves of NIFTY (29 December to 1 January) together wi
 - **The finished program, played over the same time with its own accounts:** indices ₹50,000 became ₹55,107 (107 trades, 46% won: nothing more than chance), crypto ₹1,457 (106 trades), stocks ₹46,004 (4 trades, the costs kept it out of most), commodities no trade.
 - **A mistake found on the way:** the first results were better (+0.04, and ₹126,459 in the indices), because options without a trade in that minute were bought at the price from before the move. Such purchases are impossible live, where only waiting sellers count.
 
-Also new: the open interest by strike of all stocks and commodities is read every five minutes. Now 1,728 strategies and 1.43 billion possible combinations.
+Also new: the open interest by strike of all markets is read live. Since later the same night every 15 seconds for indices, commodities, crypto and stocks that begin to move, every three minutes for the other stocks (before: 75 seconds and five minutes). Faster brings nothing: the exchange gives new numbers only every one to three minutes. Older ideas that look at the option chain still get it every 75 seconds, as before. Now 1,728 strategies and 1.43 billion possible combinations.
 
 ## 1 January 2027, 10 PM: one more idea, 101 in all
 

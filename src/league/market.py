@@ -281,7 +281,7 @@ class Market:
         self.walls: tuple[float, float, float, float] | None = None     # busiest call strike and put strike by open interest, and how it changed in 15 minutes
         self.chain: tuple[float, float, float] | None = None            # open puts and calls close to the price, and when these options end
         self.pain: float | None = None       # the strike where all open options of the next date together pay the least
-        self.strikes: deque[tuple[float, dict[float, float], dict[float, float]]] = deque(maxlen=12)      # when, open calls and open puts by strike
+        self.strikes: deque[tuple[float, dict[float, float], dict[float, float]]] = deque(maxlen=48)      # when, open calls and open puts by strike
         self.hours: deque[tuple[float, dict[float, float], dict[float, float]]] = deque(maxlen=8)         # the same once an hour, for markets that never close
         self.begun: tuple[dict[float, float], dict[float, float]] | None = None                          # and as it was this morning
         self.news: list[tuple[float, int, str]] = []         # when first seen, tone, headline

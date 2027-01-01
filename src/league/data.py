@@ -84,6 +84,13 @@ class Limit:
                     return
             time.sleep(min(need, 1.0) + 0.005)
 
+    def used(self) -> float:
+        """How much of the longest limit is used up: 1 is all of it."""
+        n, w = self.limits[-1]
+        with self.lock:
+            t = time.monotonic()
+            return sum(c > t - w for c in self.calls) / n
+
 
 class India:
     """Indices, all stocks with options, and commodities."""
@@ -92,7 +99,7 @@ class India:
 
     def __init__(self, token: str, get=fetch):
         self.token, self._get = token, get
-        self.live, self.past = Limit((8, 1), (250, 60), (1700, 1800)), Limit((8, 1), (400, 60), (1800, 1800))
+        self.live, self.past = Limit((8, 1), (250, 60), (1850, 1800)), Limit((8, 1), (400, 60), (1800, 1800))
         self.markets: dict[str, dict] = {}           # key -> group, name, chart, volume, future, options
         self.build: dict[str, Bar] = {}
         self.seen: dict[str, float] = {}             # volume of the day at the last look
@@ -228,13 +235,13 @@ class India:
         return out
 
     def open_strikes(self, prices: dict[str, float], now: float) -> dict[str, tuple[dict[float, float], dict[float, float]]]:
-        """For stocks and commodities: open calls and puts by strike, ten strikes around the price, of the nearest end date. About 18 questions for all of them."""
+        """Open calls and puts by strike, of the nearest end date: thirty strikes around the price of an index, ten for stocks and commodities. About 18 questions for all stocks."""
         want: dict[str, list[Contract]] = {}
         for k, spot in prices.items():
             x = [c for c in self.markets[k]["options"] if c.symbol.split(" ")[0] == k] or self.markets[k]["options"]
             end = min((c.expiry for c in x if c.expiry > now + 3600), default=None)
             x = [c for c in x if c.expiry == end]
-            near = set(sorted({c.strike for c in x}, key=lambda s: abs(s - spot))[:10])
+            near = set(sorted({c.strike for c in x}, key=lambda s: abs(s - spot))[:30 if self.markets[k]["group"] == "index" else 10])
             want[k] = [c for c in x if c.strike in near]
         every, out = [c for x in want.values() for c in x], {}
         q: dict[str, Quote] = {}

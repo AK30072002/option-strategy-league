@@ -31,6 +31,7 @@ from .split import split
 log = logging.getLogger("league")
 OUT = Path("out")                      # the working copy of the branch `results`
 PARTS = (clock(2, 55), clock(8, 25), clock(12, 20), clock(17, 40), clock(22, 0))      # a part ends at these times
+OI_EVERY = 15.0               # seconds between two looks at the open interest by strike
 SAVE = 900.0                            # the report is sent this often,
 DEEP = 7200.0                          # and all that must be remembered this often, because it is large
 HOUR = 3600.0                          # combinations of four to six are counted this often
@@ -119,13 +120,13 @@ class Runner:
         self.out, self.until, self.last, self.send = out, until, last, send
         self.e = Engine(time.time)
         self.sources: list = []
-        self.state: dict[str, str] = {}
+        self.state: dict[str, str] = {"Open interest by strike": "not read yet"}
         self.news = News({})
         self.heard: list[tuple[str, int, str]] = []
         self.lock = threading.Lock()
         self.chains: dict[str, list[tuple[float, ...]]] = {}
         self.strikes: dict[str, tuple] = {}            # open calls and puts by strike, as read last
-        self.strikes_at = 0.0
+        self.strikes_at = self.stocks_at = 0.0
         self.next: dict[str, float] = {}
         self.lost: dict[str, float] = {}
         self.missing: list[tuple] = []                 # markets whose history could not be read yet
@@ -210,32 +211,51 @@ class Runner:
                     for k, x in s.markets.items():
                         m = self.e.markets.get(k)
                         if x["group"] in ("index", "crypto") and m is not None and m.price and is_open(x["group"], now):
-                            rows = s.chain(k, m.price, now)
-                            near, open_ = nearest(rows, m.price), sold(rows, now + (5 * 3600 if x["group"] == "crypto" else 0))
-                            if open_:
-                                with self.lock:
-                                    self.strikes[k] = (now, *open_)
+                            near = nearest(s.chain(k, m.price, now), m.price)
                             if near:
                                 with self.lock:
                                     self.chains.setdefault(k, []).append((now, *near))
                                     self.chains[k] = self.chains[k][-30:]
-                self._all_strikes(now)
             except Exception as x:  # noqa: BLE001
                 log.warning("news or option chains: %s: %s", type(x).__name__, str(x)[:100])
             time.sleep(max(20.0, 75 - (time.time() - now)))
 
-    def _all_strikes(self, now: float) -> None:
-        """Every five minutes the open interest by strike of all stocks and commodities."""
-        if now - self.strikes_at < 290:
-            return
+    def _watch_strikes(self) -> None:
+        """The open interest by strike, in a thread of its own. The exchange gives new numbers only every one to three minutes; we ask every 15 seconds, so that we lose as little
+        time as possible: for indices, commodities, Bitcoin and Ether, and for those stocks that begin to move. All the other stocks follow every three minutes."""
+        while time.time() < self.until and not self.stop:
+            now = time.time()
+            try:
+                self.read_strikes(now)
+            except Exception as x:  # noqa: BLE001
+                log.warning("open interest by strike: %s: %s", type(x).__name__, str(x)[:100])
+            time.sleep(max(3.0, OI_EVERY - (time.time() - now)))
+
+    def read_strikes(self, now: float) -> None:
+        def keep(k: str, x) -> None:
+            if x:
+                with self.lock:
+                    self.strikes[k] = (time.time(), *x)
         for s in list(self.sources):
-            if isinstance(s, India):
-                want = {k: m.price for k, x in s.markets.items() if x["group"] in ("stock", "mcx") and (m := self.e.markets.get(k)) is not None and m.price and is_open(x["group"], now)}
-                if want:
-                    self.strikes_at = now
-                    got = s.open_strikes(want, now)
-                    with self.lock:
-                        self.strikes |= {k: (now, *v) for k, v in got.items()}
+            on = {k: m for k, x in s.markets.items() if (m := self.e.markets.get(k)) is not None and m.price and is_open(x["group"], now)}
+            if not isinstance(s, India):
+                for k, m in on.items():
+                    keep(k, sold(s.chain(k, m.price, now), now + 5 * 3600))
+                continue
+            if not on:
+                continue
+            used, want = s.live.used(), {}
+            if used < 0.85 or now - self.strikes_at >= 75:                      # the prices come first: close to the limit of the broker we ask less
+                want = {k: m.price for k, m in on.items() if m.group != "stock"}
+                run = sorted(((abs(m.moved(3)) / m.atr, k) for k, m in on.items() if m.group == "stock" and m.atr > 0), reverse=True)
+                want |= {k: on[k].price for v, k in run[:12] if v >= 0.4}
+                self.strikes_at = now
+            if now - self.stocks_at >= (175 if used < 0.7 else 290):
+                want |= {k: m.price for k, m in on.items()}
+                self.stocks_at = now
+            for k, x in (s.open_strikes(want, now) if want else {}).items():
+                keep(k, x)
+            self.state["Open interest by strike"] = f"read {ist(now):%H:%M:%S}, {s.live.used():.0%} of the allowed questions used"
 
     def _take(self, now: float) -> None:
         with self.lock:
@@ -284,6 +304,7 @@ class Runner:
 
     def run(self) -> None:
         threading.Thread(target=self._beside, daemon=True).start()
+        threading.Thread(target=self._watch_strikes, daemon=True).start()
         saved, slow = time.time() - SAVE + 90, 0.0
         while (now := time.time()) < self.until and not self.stop:
             if ist(now).date() != self.e.day:
