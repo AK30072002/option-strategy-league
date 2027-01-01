@@ -463,3 +463,11 @@ def max_pain(m, a):
         if s and abs(way) > 1.2 * s.stop:
             s.target = min(abs(way), 4 * s.stop)
             return s
+
+
+# -- added on 1 January 2027 ------------------------------------------------------------------------------------------------------------------
+@rule("leader_1115", "Leader at 11:15", "Two hours after the open the noise of the morning is over: buy calls on the five stocks that are up most since the open, never puts", "kiru_1115", ("stock",), a_day=1, speeds=1)
+def leader_1115(m, a):
+    if not 120 <= m.since_open < 125 or m.key not in a.leaders or m.price <= max(m.day.o, m.vwap):
+        return None
+    return signal(m, 1, min(m.price - m.day.o, 1.5 * m.atr15), 3, 360 - m.since_open, f"{m.price / m.day.o - 1:+.1%} since the open, one of the five strongest stocks at 11:15")

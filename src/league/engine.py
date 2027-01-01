@@ -108,6 +108,7 @@ class Engine:
         self.quotes: dict[str, Quote] = {}
         self.last_error = ""
         self.breadth = 0.0
+        self.leaders: frozenset[str] = frozenset()
 
     # -- markets ------------------------------------------------------------------------------------------
     def add(self, source, key: str, group: str, name: str, history: list[Bar]) -> None:
@@ -121,7 +122,7 @@ class Engine:
     def around(self, m: Market) -> Around:
         lead = self.markets.get("NIFTY" if m.group == "stock" else "BTC") if m.group in ("stock", "crypto") else None
         mate = self.markets.get(MATE.get(m.key, ""))
-        return Around(lead if lead is not None and lead.day is not None else None, mate if mate is not None and mate.day is not None else None, self.breadth)
+        return Around(lead if lead is not None and lead.day is not None else None, mate if mate is not None and mate.day is not None else None, self.breadth, self.leaders)
 
     def update(self, now: float, got: dict[str, dict]) -> None:
         for k, d in got.items():
@@ -134,6 +135,8 @@ class Engine:
             m.books.append((now, m.book))
         x = [np.sign(m.price - m.vwap) for m in self.markets.values() if m.group == "stock" and now - m.ts < 60 and m.f1.live]
         self.breadth = float(np.mean(x)) if len(x) >= 20 else 0.0
+        up = sorted(((m.price / m.day.o - 1, m.key) for m in self.markets.values() if m.group == "stock" and now - m.ts < 60 and m.f1.live and m.day is not None and m.day.o > 0), reverse=True)
+        self.leaders = frozenset(k for _, k in up[:5]) if len(up) >= 100 else frozenset()
 
     # -- one step --------------------------------------------------------------------------------------------
     def step(self, now: float, got: dict[str, dict]) -> None:

@@ -30,6 +30,7 @@ class Around:
     lead: Market | None = None          # NIFTY for Indian stocks, Bitcoin for Ethereum
     mate: Market | None = None          # the market that usually moves with this one: NIFTY and Bank NIFTY, gold and silver, Bitcoin and Ethereum
     breadth: float = 0.0                # +1 all stocks above their average price of the day, -1 all below
+    leaders: frozenset[str] = frozenset()       # the five stocks that are up most since the open
 
 
 @dataclass(frozen=True, slots=True)

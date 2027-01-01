@@ -1,5 +1,14 @@
 # What was changed during the test, and why
 
+## 1 January 2027, 10 PM: one more idea, 101 in all
+
+"Leader at 11:15", after a rule by tradewithkiru that the owner pointed to: two hours after the open, calls on the five stocks that are up most since the open. Details and the differences from his rule are in [SOURCES.md](SOURCES.md).
+
+- It starts at zero with its own accounts. It was not checked on old prices. The model for NIFTY and stocks does not follow it until it has shown something live.
+- No rule of another idea and no model was changed.
+- Now 1,722 strategies and 1.35 billion possible combinations of two to six.
+- **To be checked at the monthly reports, not acted on yet:** in the first three trading days (30 December to 1 January) all ideas together lost on NIFTY and stocks with trades opened in the first 30 minutes (496 trades, 33% won, on average −0.09 of the planned loss) and after 1:15 PM (280 trades, 36% won, −0.19), on each of the three days. Between 9:45 and 11:15 AM they gained (501 trades, 44% won, +0.15), but only because of one day, 30 December. Three days prove nothing.
+
 ## 31 December 2026, 11 PM: 21 more ideas, 100 in all
 
 The owner asked for a wider search. Missing were chart patterns drawn with lines, two related markets against each other, setups of the ICT school, the opening trap and the day on which options end. They are in [patterns.py](../src/league/patterns.py), their sources in [SOURCES.md](SOURCES.md):

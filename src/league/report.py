@@ -189,7 +189,7 @@ def _model_line(e: Engine, who: str) -> str:
             else f"It has seen {brain.days} of the {DAYS} market days that it needs. Until then it follows only what at least {WORDS[like.mates + 1]} strategies say within 15 minutes, with half the risk.")
     return (f"**{rs(a.value, False)}** of {rs(CAPITAL, False)} ({rs(a.value - CAPITAL)}), {a.trades} closed trades, {a.won} won, {len(a.open)} open. It learns only from {KIND[pool].replace('Comm', 'comm').replace('Cryp', 'cryp')}. {know} "
             f"It takes only signals of {' and '.join(CANDLE[s] for s in like.candles)} candles{' that go with the trend of the last hours' if like.trend else ''}, and none whose costs eat more than {like.dear:.0%} of the stop."
-            + (f" It follows the first {len(FIRST)} ideas for this market. The {len(SECOND)} that came on 31 December run with their own accounts and first have to show something here." if like.ideas == FIRST else
+            + (f" It follows the first {len(FIRST)} ideas for this market. The {len(SECOND)} that came from 31 December on run with their own accounts and first have to show something here." if like.ideas == FIRST else
                f" It follows only these {len(like.ideas)} ideas, chosen for this market on old prices: {', '.join(sorted(title(k) for k in like.ideas))}." if like.ideas else ""))
 
 

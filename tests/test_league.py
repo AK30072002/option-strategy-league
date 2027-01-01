@@ -276,6 +276,27 @@ def test_most_strategies_find_something():
     assert len(seen) >= 24, sorted(set(RULES) - seen)
 
 
+def test_the_leader_of_the_morning_is_bought_only_at_a_quarter_past_eleven():
+    from types import SimpleNamespace as S
+
+    from league.engine import FIRST, SECOND
+    from league.strategies import Around
+    look, top = RULES["leader_1115"].look, Around(leaders=frozenset({"A"}))
+    m = lambda since, price, key="A": S(key=key, since_open=since, price=price, vwap=101.0, atr=0.3, atr15=0.6, day=S(o=100.0))  # noqa: E731
+    s = look(m(121, 102.0), top)
+    assert s.side == 1 and s.stop == pytest.approx(0.9) and s.target == pytest.approx(2.7) and s.minutes == 239
+    assert look(m(119, 102.0), top) is None and look(m(126, 102.0), top) is None                     # only then
+    assert look(m(121, 102.0, "B"), top) is None and look(m(121, 99.0), top) is None                 # only leaders that are up
+    assert "leader_1115" in SECOND and "leader_1115" not in FIRST                                    # the model does not follow it yet
+    e = Engine(lambda: 1000.0)
+    e.markets = {f"S{i}": S(key=f"S{i}", group="stock", price=100.0 + i / 100, vwap=100.0, ts=1000.0, f1=S(live=True), day=S(o=100.0)) for i in range(120)}
+    e.update(1000.0, {})
+    assert e.leaders == {"S115", "S116", "S117", "S118", "S119"}
+    e.markets.pop("S0"), [e.markets.pop(f"S{i}") for i in range(1, 30)]
+    e.update(1000.0, {})
+    assert not e.leaders                                                                             # most stocks are missing: no list
+
+
 def test_every_rule_has_a_name_and_a_source():
     text = open("docs/SOURCES.md", encoding="utf-8").read()
     for r in RULES.values():

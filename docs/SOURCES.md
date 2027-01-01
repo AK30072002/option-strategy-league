@@ -706,7 +706,15 @@ On the day options end, price often drifts to the strike where all options toget
 - Markets: indices, crypto. At most 1 signals per market and day, 60 minutes apart. Added on 31 December 2026.
 - Idea from: [Sahi, expiry day playbook](https://www.sahi.com/blogs/nifty-expiry-day-strategies-scalping-guide); [TradingView, expiry day](https://in.tradingview.com/ideas/expirydaystrategy)
 
-## 101. Coin flip (yardstick, not an idea)
+## 101. Leader at 11:15
+
+Two hours after the open the noise of the morning is over: buy calls on the five stocks that are up most since the open, never puts.
+
+- Markets: stocks. At most 1 signals per market and day, 60 minutes apart. Added on 1 January 2027.
+- Idea from: Kirubakaran Rajendran (tradewithkiru), [Intraday Trend Following Strategy](https://www.linkedin.com/pulse/intraday-trend-following-strategy-kirubakaran-rajendran), 2020. Only the excerpt in the web search was open to us: only long, entry at the close of 11:15, stop at the day's open, out by 3:20 PM. How he picks the stocks was not shown, so "the five that are up most" is our own choice.
+- Different from his rule: his stop at the day's open is often too far away for an option in a ₹50,000 account, so ours is at most 1.5 usual 15-minute candles away. Target three stops. Closed at 3:15 PM like all stock options here.
+
+## 102. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 
@@ -717,6 +725,7 @@ Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 
 - **CME gap of Bitcoin:** the futures exchange in Chicago no longer closes at the weekend for Bitcoin, so there is no new gap each week ([Ledger Academy](https://www.ledger.com/academy/topics/economics-and-regulation/cme-gap-funding-rates)).
 - **Selling straddles, strangles and spreads:** this test only buys options. Selling them can lose far more than was paid.
+- **tradewithkiru (Kirubakaran Rajendran), looked at on 1 January 2027** through his [website and blog](https://www.kirubakaranrajendran.com/blog/), because Instagram asks programs not to read his profile. Most of what he trades is **selling** options (straddles at 9:16 or 9:20, iron condors, Bitcoin options of the day), which this test does not do. His filter for trending and sideways markets, the [Kaufman efficiency ratio](https://www.kirubakaranrajendran.com/blog/kaufman-efficiency-ratio-trending-sideways-markets/), is the same measure that our idea "Clean momentum" uses since the first day. Buying the biggest loser of the day and selling it tomorrow needs a night, and this test closes Indian trades the same day.
 - **Same-day "hero zero" options:** the options that end the same day lose most of their value in hours. Idea "Expiry day, last hours" follows the same move with options of the next date.
 - **Reels that promise 87% or 92% winners** without showing a rule: there is nothing to test.
 - **Instagram's topic pages:** Instagram asks programs not to read them. Reels that the owner sends are looked at one by one.
