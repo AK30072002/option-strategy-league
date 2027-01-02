@@ -1,4 +1,4 @@
-"""Combinations of four, five and six strategies. With 103 ideas there are about 1.52 billion of them, far too many for an account each.
+"""Combinations of four, five and six strategies. With 104 ideas there are about 1.61 billion of them, far too many for an account each.
 So they are counted from the list of signals: a combination that was never seen, or only a few times, is skipped, because it proves nothing.
 
 Runs in its own process beside the prices: python -m league.deep IN OUT, both JSON."""

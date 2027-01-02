@@ -7,7 +7,7 @@ from math import comb
 import numpy as np
 
 from . import variants
-from .accounts import CAPITAL, MODEL, MODELS, OWN, POOL, POOLS, Trade
+from .accounts import CAPITAL, EXTRA, MODEL, MODELS, OWN, POOL, POOLS, Trade
 from .clock import ist
 from .combos import LEAST, NAMED, NAMES, hurdle
 from .engine import DEAR, FIRST, SECOND, TASTE, Engine
@@ -36,7 +36,7 @@ FEW = 5                       # trades before an idea is called the best or the 
 
 
 def title(k: str) -> str:
-    return RULES[k].name if k in RULES else f"Model for {KIND[OWN[k]]}" if k in OWN else "The first model"
+    return RULES[k].name if k in RULES else f"Model for {KIND[OWN[k]]}" if k in OWN else "Only with the day's direction" if k in EXTRA else "The first model"
 
 
 def share(won: float, n: float) -> str:
@@ -134,10 +134,10 @@ def small_rows(e: Engine, kind: str) -> str:
 
 
 def signal_rows(e: Engine) -> str:
-    out = ["id,strategy,candles,confirmed,market,side,contract,lots,time,option_price,planned_loss,result_own_target,result_near_target,result_following_stop,result_premium_lock,agreed\n"]
+    out = ["id,strategy,candles,confirmed,market,side,contract,lots,time,option_price,planned_loss,result_own_target,result_near_target,result_following_stop,result_premium_lock,market_outside,nifty_outside,agreed\n"]
     for x in e.log.values():
         n = x[-1]
-        out.append(f"{x[0]},{x[1]},{SPEEDS[x[2]] or 'usual'},{'yes' if x[3] else 'no'},{x[4]},{'call' if x[5] > 0 else 'put'},{x[6]},{x[7]},{ist(x[8]):%Y-%m-%d %H:%M:%S},{x[9]:.2f},{x[10]:.2f},{n.get('plain', '')},{n.get('quick', '')},{n.get('run', '')},{n.get('lock', '')},{' '.join(x[-2])}\n")
+        out.append(f"{x[0]},{x[1]},{SPEEDS[x[2]] or 'usual'},{'yes' if x[3] else 'no'},{x[4]},{'call' if x[5] > 0 else 'put'},{x[6]},{x[7]},{ist(x[8]):%Y-%m-%d %H:%M:%S},{x[9]:.2f},{x[10]:.2f},{n.get('plain', '')},{n.get('quick', '')},{n.get('run', '')},{n.get('lock', '')},{','.join(map(str, x[11:13])) if len(x) > 13 else ','},{' '.join(x[-2])}\n")
     return "".join(out)
 
 
@@ -193,6 +193,13 @@ def _model_line(e: Engine, who: str) -> str:
                f" It follows only these {len(like.ideas)} ideas, chosen for this market on old prices: {', '.join(sorted(title(k) for k in like.ideas))}." if like.ideas else ""))
 
 
+def _extra_line(e: Engine, who: str) -> str:
+    a, n, known = e.accounts[who, "all"], e.nifty, sum(m.way is not None for m in e.markets.values())
+    where = "not known yet" if not known or e.markets.get("NIFTY") is None or e.markets["NIFTY"].way is None else {1: "above it", -1: "below it", 0: "inside it"}[n]
+    return (f"**{title(who)}** (since 2 January 2027, paper only, beside the model): {rs(a.value, False)} of {rs(CAPITAL, False)} ({rs(a.value - CAPITAL)}), {a.trades} closed trades, {a.won} won, {len(a.open)} open. "
+            f"It does not learn. It takes signals of any idea with long candles and costs up to {TASTE[who].dear:.0%} of the stop, but only while the market itself and NIFTY have left their usual range for this time of the day in the direction of the trade. NIFTY now: {where}.")
+
+
 def _holding(a) -> list[str]:
     return ["Open: " + "; ".join(f"{p.contract.symbol} ({title(p.rule)}, since {ist(p.ts):%H:%M}, {rs((p.last - p.pay) * p.contract.worth * p.lots)})" for p in a.open) + ".", ""] if a.open else []
 
@@ -209,7 +216,9 @@ def page(e: Engine, now: float, pool: str) -> str:
         return rs(sum(y[5] for y in v)) if sum(y[3] for y in v) else "–"
     out = [f"# {KIND[pool]}: results of this market only", "", f"Written {ist(now):%d %b %Y %H:%M}, India time. Paper money only. [Back to the overview](README.md)", "",
            "## The model of this market", "", _model_line(e, who), "", *_holding(a)]
-    mine = [t for t in e.trades if t.who == who]
+    for k in (k for k, p in EXTRA.items() if p == pool):
+        out += [_extra_line(e, k), "", *_holding(e.accounts[k, "all"])]
+    mine = [t for t in e.trades if t.who == who or EXTRA.get(t.who) == pool]
     if mine:
         out += ["Closed today:", "", _trades(mine[::-1][:25]), ""]
     up, down = brain.lessons()
@@ -257,6 +266,7 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
             table(["Market", "Its own model", "Model's trades", "All ideas together", "Their trades", "Best idea here", "Worst idea here"], rows, (0, 5, 6)), "",
             "## Each single market", "", "Results of all ideas after costs.", "", _singles(e, POOLS, now), "",
             f"- The first model, one for everything, goes on for comparison: {rs(m.value, False)} of {rs(CAPITAL, False)} ({rs(m.value - CAPITAL)}), {m.trades} closed trades, {m.won} won, {len(m.open)} open.",
+            *(f"- {title(k)}, a test of the market condition for {KIND[p]}: {rs(e.accounts[k, 'all'].value, False)} of {rs(CAPITAL, False)}, {e.accounts[k, 'all'].trades} closed trades, {e.accounts[k, 'all'].won} won." for k, p in EXTRA.items()),
             f"- {sum(r['total'] > 0 for r in real)} of {len(real)} ideas are ahead over all markets. Together they closed {sum(r['trades'] for r in real)} trades, {held} positions are open now. In all forms they make {len(variants.ALL):,} strategies.",
             f"- Yardstick: the coin flip made {rs(coin['total'])} in {coin['trades']} trades. A strategy that is not clearly better than this has shown nothing." if coin else None,
             f"- Nobody but the first model buys when the costs eat more than {DEAR:.0%} of the stop. All changes and their reasons: [CHANGES.md](../../blob/main/docs/CHANGES.md).",

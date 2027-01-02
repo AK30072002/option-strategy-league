@@ -9,7 +9,7 @@ from datetime import date
 
 import numpy as np
 
-from .accounts import CAPITAL, MODEL, MODELS, OWN, POOL, POOLS, RISK, Account, Position, Trade, locked, opened, pack, selling, unpack
+from .accounts import CAPITAL, EXTRA, MODEL, MODELS, OWN, POOL, POOLS, RISK, Account, Position, Trade, locked, opened, pack, selling, unpack
 from .clock import close_all, is_open, ist, may_enter, session
 from .combos import WINDOW, Combos, names
 from .market import Bar, Market
@@ -38,13 +38,14 @@ class Taste:
     ideas: frozenset[str] | None = None  # only these, or all
     trend: bool = False                  # only with the trend of the last hours
     mates: int = 1                       # so many other ideas must agree while the model is still learning
+    outside: bool = False                # no learning: any signal, if the market itself and NIFTY have left their usual range that way
 
 
 # Chosen on old prices, for each kind of market on its own (docs/CHANGES.md).
 # NIFTY and stocks: all ideas but the 21 of the second search. On old prices those did not make the model better, so they first have to show something live.
 SECOND = frozenset(k for k, r in RULES.items() if r.look.__module__.endswith(".patterns"))
 # Only watched: these run with their own accounts. No model buys them, learns from them, or counts them as another voice.
-WATCHED = frozenset({"leader_1115", "sudden_move", "box_gap"})
+WATCHED = frozenset({"leader_1115", "sudden_move", "box_gap", "usual_range"})
 FIRST = frozenset(k for k, r in RULES.items() if k not in SECOND and not r.control and {"index", "stock"} & set(r.groups))
 # Commodities: the ideas that spoke often enough from September to December 2026, without the fifteen that did worst.
 METALS_AND_ENERGY = frozenset("""
@@ -52,7 +53,7 @@ METALS_AND_ENERGY = frozenset("""
     golden_cross heikin ichimoku inside_bar keltner macd_200 move_poc nine_ema_pivot nr7 oi_buildup orb15 orb_retest order_block outside_bar pdh_pdl pin_bar pivot_vwap
     psar rsi2 squeeze star stoch straight_line supertrend_touch sweep_shift three_candles vwap_pullback""".split())
 # Crypto: all ideas, but only cheap trades: in four old periods that was better than any choice of ideas.
-TASTE = {"model india": Taste(ideas=FIRST), "model commodity": Taste((0, 2), 0.10, METALS_AND_ENERGY | {"line_volume"}, True), "model crypto": Taste((0, 2), 0.10)}
+TASTE = {"model india": Taste(ideas=FIRST), "model commodity": Taste((0, 2), 0.10, METALS_AND_ENERGY | {"line_volume"}, True), "model crypto": Taste((0, 2), 0.10), "model trend": Taste(outside=True)}
 
 
 @dataclass(slots=True)
@@ -75,6 +76,8 @@ class Followed:
     end: float = 0.0
     mates: list[str] = field(default_factory=list)           # other ideas that wanted the same in the last 15 minutes
     speed: int = 0            # 0 usual candles, 1 short, 2 long
+    out: int = 0              # had the market left its usual range then? 1 that way, -1 the other way
+    lead: int = 0             # and NIFTY
 
 
 class Engine:
@@ -207,13 +210,19 @@ class Engine:
             self.fired[key, m.key] = [*had, now][-8:]
             end = close_all(m.group, now)
             until = min(now + s.minutes * 60, end) if end else now + s.minutes * 60
-            f = Followed(self.next, k, m.key, m.group, s.side, now, m.price, s.stop, s.target, until, points, x, label(x), mates=[] if r.control else mates, speed=speed)
+            f = Followed(self.next, k, m.key, m.group, s.side, now, m.price, s.stop, s.target, until, points, x, label(x), mates=[] if r.control else mates, speed=speed, out=s.side * m.outside, lead=s.side * self.nifty)
             self.next += 1
             self.following.append(f)
             if not speed:
                 said.append((now, s.side, k))
             out.append((f, s))
         return out
+
+    @property
+    def nifty(self) -> int:
+        """Has NIFTY left its usual range? Only today counts."""
+        n = self.markets.get("NIFTY")
+        return n.outside if n is not None and n.day is not None and self.clock() - n.ts < 900 else 0
 
     def _wrong(self, where: str, x: Exception) -> None:
         self.errors[where] += 1
@@ -370,7 +379,7 @@ class Engine:
                 self.points[f.market] = share if old is None else old + (share - old) * 0.3
             c, price, fee = got.contract, self.markets[f.market].price, charge(got.contract, got.pay, got.lots, self.markets[f.market].price, True)
             paid, sure, real = got.pay * c.worth * got.lots + fee, confirmed(f.x), not RULES[f.rule].control
-            self.log[f.id] = [f.id, f.rule, f.speed, sure, f.market, f.side, c.symbol, got.lots, round(now), got.pay, round(got.loss, 2), f.mates, {}]
+            self.log[f.id] = [f.id, f.rule, f.speed, sure, f.market, f.side, c.symbol, got.lots, round(now), got.pay, round(got.loss, 2), f.out, f.lead, f.mates, {}]
             dear = got.points > DEAR * f.stop                 # still followed to its end, so that it can be checked whether this is right
             for x in EXITS if real else EXITS[:1]:
                 o = Own(own_id(f.id, x), x, f.market, f.group, f.side, c, got.lots, got.pay, paid, fee, got.loss, price, price - f.side * f.stop, price + f.side * (QUICK * f.stop if x == "quick" else f.target),
@@ -410,13 +419,17 @@ class Engine:
                     p.far = f.stop if p.exit == "run" else 0.0
                     p.target = p.spot + p.side * QUICK * f.stop if p.exit == "quick" else p.target
 
-    def _choose(self, now: float, signals: list[tuple[Followed, Signal]], who: str) -> list[tuple[Followed, Signal, float]]:
+    def _choose(self, now: float, signals: list[tuple[Followed, Signal]], who: str) -> list[tuple[Followed, Signal, float | None]]:
         """A model's own pick. Until it has learned enough it follows only what several strategies say at the same time, with half the risk.
         The model of one kind of market sees only signals of its own markets, with small costs and the candles that suit them."""
-        a, out, pool = self.accounts[who, "all"], [], OWN.get(who)
+        a, out, pool = self.accounts[who, "all"], [], OWN.get(who) or EXTRA.get(who)
         brain, new, like = self.brains.get(who, self.model), pool is not None, TASTE.get(who)
         for f, s in signals:
             if RULES[f.rule].control or f.rule in WATCHED or a.why_not(f.market) or (new and (POOL[f.group] != pool or f.speed not in like.candles or f.points > like.dear * f.stop or (like.ideas is not None and f.rule not in like.ideas) or (like.trend and f.x[1] <= 0))):
+                continue
+            if new and like.outside:
+                if POOL[f.group] == "india" and f.out > 0 and f.lead > 0:
+                    out.append((f, s, -f.points / f.stop))      # the cheapest first
                 continue
             if brain.ready:
                 e = brain.score(f.rule, f.group, f.x, f.mates)
@@ -428,7 +441,7 @@ class Engine:
         best: dict[str, tuple[Followed, Signal, float]] = {}
         for x in sorted(out, key=lambda x: (-round(x[2], 6), x[0].id)):
             best.setdefault(x[0].market, x)
-        return list(best.values())[:3]
+        return [(f, s, None) if new and like.outside else (f, s, e) for f, s, e in list(best.values())[:3]]
 
     # -- the end of a day --------------------------------------------------------------------------------------------
     def end_day(self) -> dict:

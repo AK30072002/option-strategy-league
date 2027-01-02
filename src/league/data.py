@@ -16,6 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote as q_
 
+import numpy as np
+
 from .clock import IST, close_all, is_open, ist
 from .market import Bar
 from .options import Contract, Quote
@@ -164,6 +166,20 @@ class India:
                 r, v, oi = a[t], number((b.get(t) or [0] * 7)[5]), number((c.get(t) or [0] * 7)[6])
                 out.append(Bar(t, *(float(z) for z in r[1:5]), v, v / 2, oi))
         return out
+
+    def way(self, key: str, now: float, days: int = 14) -> tuple[np.ndarray, np.ndarray] | None:
+        """How far this market usually is from its open at each quarter of an hour: the average share over the last trading days, without today."""
+        today, by = ist(now).date(), {}
+        self.past.wait()
+        url = f"{UPSTOX}/v3/historical-candle/{q_(self.markets[key]['chart'], safe='')}/minutes/15/{today - timedelta(days=1)}/{today - timedelta(days=28)}"
+        for r in (json.loads(self._get(url)).get("data") or {}).get("candles") or []:
+            t = datetime.fromisoformat(r[0])
+            if None not in r[1:5] and t.date() < today:
+                by.setdefault(t.date(), {})[(t.hour - 9) * 60 + t.minute - 15] = (float(r[1]), float(r[4]))
+        rows = [[abs(x[m][1] / x[0][0] - 1) if m in x else np.nan for m in range(0, 375, 15)] for _, x in sorted(by.items()) if 0 in x and len(x) >= 20][-days:]
+        if len(rows) < 10:
+            return None
+        return np.arange(0, 376, 15.0), np.r_[0.0, np.nanmean(rows, axis=0)]
 
     # -- live ---------------------------------------------------------------------------------------------------
     def _quotes(self, keys: list[str]) -> dict[str, dict]:

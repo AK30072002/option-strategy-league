@@ -127,6 +127,7 @@ class Runner:
         self.chains: dict[str, list[tuple[float, ...]]] = {}
         self.strikes: dict[str, tuple] = {}            # open calls and puts by strike, as read last
         self.strikes_at = self.stocks_at = 0.0
+        self.asked: dict[str, float] = {}              # when the usual range of a market was asked for
         self.oi_read: dict[str, str] = {}              # when that was, for the report
         self.next: dict[str, float] = {}
         self.lost: dict[str, float] = {}
@@ -200,6 +201,20 @@ class Runner:
         return any(is_open_day(group, x) and at(x, hours(group, x)[0]) < self.until and at(x, hours(group, x)[3]) > now for x in (d, d + timedelta(days=1)))
 
     # -- beside the prices ------------------------------------------------------------------------------
+    def _ways(self) -> None:
+        """Once in each part: how far the indices and stocks usually are from their open at each time of the day. NIFTY first."""
+        while time.time() < self.until:
+            for s in list(self.sources):
+                for k, x in sorted(s.markets.items(), key=lambda p: (p[1]["group"] != "index", p[0])) if isinstance(s, India) else []:
+                    m = self.e.markets.get(k)
+                    if x["group"] in ("index", "stock") and m is not None and m.way is None and time.time() - self.asked.get(k, 0.0) > 1800:
+                        self.asked[k] = time.time()
+                        try:
+                            m.way = s.way(k, time.time())
+                        except Exception as err:  # noqa: BLE001
+                            log.warning("usual range of %s: %s: %s", k, type(err).__name__, str(err)[:100])
+            time.sleep(60)
+
     def _beside(self) -> None:
         """News and option chains are read in a second thread, so that a slow page never holds up the prices."""
         while time.time() < self.until:
@@ -312,6 +327,7 @@ class Runner:
     def run(self) -> None:
         threading.Thread(target=self._beside, daemon=True).start()
         threading.Thread(target=self._watch_strikes, daemon=True).start()
+        threading.Thread(target=self._ways, daemon=True).start()
         saved, slow = time.time() - SAVE + 90, 0.0
         while (now := time.time()) < self.until and not self.stop:
             if ist(now).date() != self.e.day:

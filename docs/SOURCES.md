@@ -735,7 +735,17 @@ After a strong fall (or rise) along a line price rests in a narrow box for at le
 - **Fall:** at least four usual 15-minute candles from the last high to the top of the box. **Box:** at least eight candles within three usual candles. **Breakout:** a body of at least 0.8 of a usual candle that closes beyond the box; the gap is at least a tenth of a usual candle. The return must come within four hours on the same day. Without a gap zone in front the target is two stops; if the zone is nearer than 1.2 stops, nothing is bought.
 - How it did on old prices: [CHANGES.md](CHANGES.md).
 
-## 104. Coin flip (yardstick, not an idea)
+## 104. Out of the usual range
+
+NIFTY is usually only so far from its open at each time of the day. Every half hour: if it is further away than on the last 14 days and on that side of the day's average price, buy in that direction and hold, if possible until the close.
+
+- Markets: NIFTY only. At most 2 signals per day. Added on 2 January 2027.
+- Idea from: Zarattini, Aziz and Barbon, [Beat the Market: An Effective Intraday Momentum Strategy for S&P500 ETF (SPY)](https://www.alexandria.unisg.ch/handle/20.500.14171/122124), 2024, for an American index fund.
+- **Usual range:** the higher (lower) of today's open and yesterday's close, plus (minus) the average distance from the open at this time of the day over the last 14 days.
+- **Different from the paper:** they move the stop every half hour and size the trade by volatility. Ours has one stop, back at the edge of the range or the average price, at least 3 and at most 8 usual 5-minute candles away, and a target of three stops. The other three ways out run beside it as for every idea.
+- How it did on old prices: [CHANGES.md](CHANGES.md).
+
+## 105. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 
@@ -748,6 +758,11 @@ Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 - **Selling straddles, strangles and spreads:** this test only buys options. Selling them can lose far more than was paid.
 - **Option chain guide by anuvamshishetty** ([Instagram post](https://www.instagram.com/p/DhpWd5JDpRc/), four pictures, sent by the owner on 1 January 2027): premium and open interest together (buildup, unwinding, covering), the put-call ratio, max pain. Max pain and the heavier side of the chain are ideas 100 and 73. The rest was tested and brought nothing, see [CHANGES.md](CHANGES.md).
 - **tradewithkiru (Kirubakaran Rajendran), looked at on 1 January 2027** through his [website and blog](https://www.kirubakaranrajendran.com/blog/), because Instagram asks programs not to read his profile. Most of what he trades is **selling** options (straddles at 9:16 or 9:20, iron condors, Bitcoin options of the day), which this test does not do. His filter for trending and sideways markets, the [Kaufman efficiency ratio](https://www.kirubakaranrajendran.com/blog/kaufman-efficiency-ratio-trending-sideways-markets/), is the same measure that our idea "Clean momentum" uses since the first day. Buying the biggest loser of the day and selling it tomorrow needs a night, and this test closes Indian trades the same day.
+- **14 reels sent by the owner on 2 January 2027** (pictures, captions and text on the screen; the sound could not be heard). Nothing new to add:
+  - [oskar.vollmer](https://www.instagram.com/reel/DhqKWMEgTwz/), [harlan.trades](https://www.instagram.com/reel/DgEH4L6gGdA/): zone at the busiest price of a move. Already here as "Busiest price of the last move".
+  - [sonnyslyfe](https://www.instagram.com/reel/DhqEsXvIVAU/): sweep, change of character, gap. All already here.
+  - [imelcapitanx](https://www.instagram.com/reel/DbUGaVAtQDU/): a robot for trends and one for returns to the average. No rule is shown.
+  - Ten of vigneshchartlogic: round numbers and strikes with much open interest, a five-minute break, and the footprint chart. The parts are here (order flow, absorption, option wall, round number, false break). His claim that a trap with the orders behind it turns was tested on Bitcoin and Ether with real buyers and sellers from 2022 to November 2026: it did not turn, price went on in the direction of the break by 0.13 to 0.21 of a usual candle, less than the costs.
 - **Same-day "hero zero" options:** the options that end the same day lose most of their value in hours. Idea "Expiry day, last hours" follows the same move with options of the next date.
 - **Reels that promise 87% or 92% winners** without showing a rule: there is nothing to test.
 - **Instagram's topic pages:** Instagram asks programs not to read them. Reels that the owner sends are looked at one by one.

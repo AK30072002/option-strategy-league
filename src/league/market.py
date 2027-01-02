@@ -274,6 +274,7 @@ class Market:
         self.prev: Day | None = None
         self.ranges: deque[float] = deque(maxlen=10)          # high to low of the last days, as a share
         self.usual: dict[int, deque[float]] = {}              # volume by quarter of an hour since the open, over the last days
+        self.way: tuple[np.ndarray, np.ndarray] | None = None # minutes since the open, and how far from its open this market usually is by then (average share, last 14 days)
         self.price = 0.0
         self.book = 0.0              # waiting orders: +1 all buyers, -1 all sellers
         self.books: deque[tuple[float, float]] = deque(maxlen=400)
@@ -390,6 +391,24 @@ class Market:
     def since_open(self) -> float:
         """Minutes since the market opened."""
         return (self.ts - self.day.open_at) / 60
+
+    @property
+    @once
+    def edges(self) -> tuple[float, float] | None:
+        """The usual range at this time of the day: the higher (lower) of today's open and yesterday's close, plus (minus) the average distance from the open at this time over the last 14 days.
+        After Zarattini, Aziz and Barbon, "Beat the Market: An Effective Intraday Momentum Strategy for S&P500 ETF (SPY)", 2024."""
+        d, p = self.day, self.prev
+        if self.way is None or d is None or p is None or self.since_open < 5:
+            return None
+        x = float(np.interp(self.since_open, *self.way))
+        return max(d.o, p.c) * (1 + x), min(d.o, p.c) * (1 - x)
+
+    @property
+    @once
+    def outside(self) -> int:
+        """Has the market left that range? 1 above it, -1 below it, 0 inside it or not known."""
+        e = self.edges
+        return 0 if e is None else 1 if self.price > e[0] else -1 if self.price < e[1] else 0
 
     @once
     def first(self, minutes: int) -> tuple[float, float] | None:

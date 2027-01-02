@@ -320,6 +320,96 @@ def test_a_watched_idea_cannot_touch_the_models(monkeypatch):
     assert all(a.brains[k].weight == b.brains[k].weight and (a.brains[k].a == b.brains[k].a).all() for k in a.brains)
 
 
+def test_the_usual_range_of_the_day():
+    i = data.India.__new__(data.India)
+    i.markets, i.past = {"NIFTY": dict(chart="NSE_INDEX|Nifty 50")}, data.Limit((1000, 1))
+    rows = []
+    for n, d in enumerate(days(18, date(2026, 12, 31))):                      # a day further back was wilder; today must not count
+        size = 0.5 if d == date(2026, 12, 31) else 0.02 if n < 3 else 0.004
+        rows += [[f"{d}T{9 + (15 + q) // 60:02d}:{(15 + q) % 60:02d}:00+05:30", 100.0, 101, 99, 100 * (1 + size * (q + 15) / 375 * (1 if n % 2 else -1)), 0, 0] for q in range(0, 375, 15)]
+    asked = []
+    i._get = lambda url, *a: (asked.append(url), json.dumps(dict(data=dict(candles=rows[::-1]))))[1]
+    x, y = i.way("NIFTY", ts(date(2026, 12, 31), 10))
+    assert "/minutes/15/2026-12-30/" in asked[0] and len(x) == len(y) == 26 and y[0] == 0
+    assert y[25] == pytest.approx(0.004, abs=1e-6) and np.interp(187.5, x, y) == pytest.approx(0.002, abs=1e-6)
+    rows[:] = rows[-9 * 25:]
+    assert i.way("NIFTY", ts(date(2026, 12, 31), 10)) is None                  # too few days
+    m = rising()
+    assert m.outside == 0 and m.way is None                                   # nothing known, nothing said
+    m.way = (np.array([0.0, 375.0]), np.array([0.0, 0.01]))
+    wide, top, low = 0.01 * m.since_open / 375, max(m.day.o, m.prev.c), min(m.day.o, m.prev.c)
+    for price, want in ((top * (1 + wide) + 1, 1), (top * (1 + wide) - 1, 0), (low * (1 - wide) + 1, 0), (low * (1 - wide) - 1, -1)):
+        m.price = price
+        m.memo.clear()
+        assert m.outside == want
+
+
+def test_out_of_the_usual_range_is_bought_only_at_the_half_hour():
+    from league.patterns import usual_range
+    from league.strategies import Around
+    m = rising()
+    at, top = lambda minute, sec=20: m.day.open_at + minute * 60 + sec, lambda: max(m.day.o, m.prev.c)  # noqa: E731
+    m.way = (np.array([0.0, 375.0]), np.array([0.002, 0.002]))
+    m.ts, m.price = at(150), top() * 1.002 + 0.5 * m.atr
+    s = usual_range(m, Around())
+    assert s.side == 1 and s.stop == pytest.approx(3 * m.atr) and s.target == pytest.approx(3 * s.stop) and s.minutes == pytest.approx(359 - m.since_open)
+    for minute, good in ((149, False), (151, True), (152, False), (165, False), (29, False), (300, True), (330, False)):
+        m.ts = at(minute)
+        assert (usual_range(m, Around()) is not None) == good, minute
+    m.ts, m.price = at(150), top() * 1.002 - 1
+    assert usual_range(m, Around()) is None                                    # inside
+    m.ts, m.price = at(150), top() * 1.002 + 5.5 * m.atr
+    assert usual_range(m, Around()).stop > 3 * m.atr                           # further out: the stop stays at the edge
+    m.ts, m.price = at(150), min(m.day.o, m.prev.c) * 0.998 - m.atr
+    s = usual_range(m, Around())
+    assert s.side == -1 and s.stop > 0
+    m.ts, m.way = at(150), None
+    assert usual_range(m, Around()) is None
+    b = rising("BANKNIFTY")
+    b.way = (np.array([0.0, 375.0]), np.array([0.0, 0.0]))
+    b.ts, b.price = at(150), b.price + 20 * b.atr
+    assert b.outside == 1 and usual_range(b, Around()) is None                 # only NIFTY: elsewhere it showed nothing
+
+
+def test_the_account_for_the_market_condition(monkeypatch):
+    """It takes only what goes with the day, and nothing else in the program notices it."""
+    from league import engine, feed, report
+    from league.accounts import EXTRA
+
+    def day(known):
+        sim, bars = world(20)
+        e = begin(sim, bars, ts(DAY, 5, 30))
+        for k in ("NIFTY", "RELIANCE", "TCS"):
+            e.markets[k].way = (np.array([0.0, 375.0]), np.array([0.0, 0.002])) if known else None
+        play(sim, bars, e, ts(DAY, 5, 30), ts(DAY, 23, 0))
+        return e
+    a, b = day(True), day(False)
+    assert not a.errors and not b.errors
+    mine = [t for t in a.trades if t.who == "model trend"]
+    by = {f.id: f for f in [*a.finished, *a.following]}
+    assert len(mine) >= 2 and not [t for t in b.trades if t.who == "model trend"] and list(EXTRA) == ["model trend"]
+    for t in mine:
+        f = by[t.signal]
+        assert f.out == f.lead == 1 and f.speed == 2 and f.points <= 0.2 * f.stop and t.group in ("index", "stock") and f.rule not in engine.WATCHED
+    assert {f.out for f in a.finished if f.group == "stock"} == {-1, 0, 1} and not any(f.out or f.lead for f in b.finished)
+    rest = lambda e: [(t.who, t.rule, t.contract, t.ts_in, round(t.net, 2)) for t in e.trades if t.who not in ("model trend", "usual_range")]  # noqa: E731
+    assert rest(a) == rest(b)
+    assert "model trend" not in {x["model"] for x in feed.now_held(a)["closed"]} and "model trend" not in feed.MODELS
+    say = report.page(a, ts(DAY, 23), "india")
+    assert "Only with the day's direction" in say and "Only with the day's direction" in report.front(a, ts(DAY, 23), {}, "x") and "Only with the day's direction" not in report.page(a, ts(DAY, 23), "crypto")
+    head, *lines = report.signal_rows(a).splitlines()
+    assert head.split(",")[-3:] == ["market_outside", "nifty_outside", "agreed"] and all(len(x.split(",")) == len(head.split(",")) for x in lines)
+    old = next(iter(a.log))
+    a.log[old] = a.log[old][:11] + a.log[old][13:]                             # a line from before 2 January
+    assert len(report.signal_rows(a).splitlines()[1].split(",")) == len(head.split(","))
+    c = Engine(lambda: ts(DAY, 23))
+    c.unpack(json.loads(json.dumps(a.pack())))
+    assert c.accounts["model trend", "all"].cash == pytest.approx(a.accounts["model trend", "all"].cash) and len(c.log) == len(a.log)
+    a.end_day()
+    b.end_day()
+    assert all(a.brains[k].weight == b.brains[k].weight for k in a.brains) and a.model.weight == b.model.weight
+
+
 def rising(key="NIFTY", jump=0.0):
     """Three quiet days that rise a little, and at half past eleven of the third one perhaps a jump within three minutes."""
     m, p, r = Market(key, "index"), 25000.0, np.random.default_rng(5)
@@ -870,7 +960,7 @@ def test_short_and_long_candles_are_the_same_prices():
 
 
 def test_each_kind_of_market_has_its_own_model(played):
-    from league.accounts import MODEL, OWN, POOL
+    from league.accounts import EXTRA, MODEL, OWN, POOL
     from league.engine import DEAR, TASTE
     e = played[-1]
     signals = {f.id: f for f in (*e.finished, *e.following)}
@@ -884,7 +974,7 @@ def test_each_kind_of_market_has_its_own_model(played):
         assert who in MODELS or all(POOL[p.group] == pool for p in a.open)
     assert DEAR == 0.20
     for who, like in TASTE.items():                                                               # every idea of a list exists and may trade in that market
-        groups = [g for g, p in POOL.items() if p == OWN[who]]
+        groups = [g for g, p in POOL.items() if p == (OWN | EXTRA)[who]]
         assert all(k in RULES and not RULES[k].control and set(groups) & set(RULES[k].groups) for k in like.ideas or ())
         for t in [t for t in e.trades if t.who == who]:
             assert not like.ideas or t.rule in like.ideas

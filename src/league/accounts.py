@@ -17,7 +17,8 @@ POOLS = ("india", "commodity", "crypto")
 LOCK_FROM, LOCK_KEEP = 1.0, 2 / 3          # the premium lock: once the gain was as large as the planned loss, two thirds of the best gain are kept
 MODEL = "model"
 OWN = {f"model {p}": p for p in POOLS}            # since 31 December 2026: a model for each kind of market. The first one goes on unchanged beside them
-MODELS = (MODEL, *OWN)
+EXTRA = {"model trend": "india"}                 # since 2 January 2027, only to see whether the market condition decides: takes any idea, but only while the market and NIFTY have left their usual range that way
+MODELS = (MODEL, *OWN, *EXTRA)
 
 
 @dataclass(slots=True)

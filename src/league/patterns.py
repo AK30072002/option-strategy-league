@@ -581,3 +581,16 @@ def box_gap(m, a):
             if goal < 1.2 * stop:
                 return None
             return Signal(side, stop, goal, 240, f"{'fall' if side > 0 else 'rise'} of {leg:.0f} candles, {n} candles in a box, then the first return into the gap of the breakout")
+
+
+# -- added on 2 January 2027: what funds that follow the day's direction publish ------------------------------------------------------------------
+@rule("usual_range", "Out of the usual range", "NIFTY is usually only so far from its open at each time of the day. Every half hour: if it is further away than on the last 14 days and on that side of the day's average price, buy in that direction and hold, if possible until the close",
+      "web_noise", ("index",), rest=25, a_day=2, speeds=1)
+def usual_range(m, a):
+    side, since = m.outside, m.since_open
+    if m.key != "NIFTY" or not side or not 30 <= since < 303 or since % 30 >= 2 or side * (m.price - m.vwap) <= 0:
+        return None
+    edge = m.edges[0 if side > 0 else 1]
+    back = side * (m.price - (max if side > 0 else min)(edge, m.vwap))                   # back inside, or through the average price: then the day has changed its mind
+    stop = min(max(back, 3 * m.atr), 8 * m.atr)
+    return Signal(side, stop, 3 * stop, 359 - since, f"{m.price / m.day.o - 1:+.2%} since the open, more than usual at this time")

@@ -1,5 +1,34 @@
 # What was changed during the test, and why
 
+## 2 January 2027, morning: does the market condition decide?
+
+Asked by the owner: do the models lose because the models are bad or because the strategies are bad, and do strategies only work in the right market condition? And: list what large firms do and use it ([INSTITUTIONS.md](INSTITUTIONS.md)).
+
+**Where the loss comes from** (all closed trades until 1 January, in units of the planned loss): ideas on indices and stocks −0.00, with +0.05 before costs; commodities −0.10 (−0.02 before costs); crypto −0.20 (−0.12 before costs). That is about what the coin flip did. The models can only choose among these. What was good on one day was not on the next: the order of the ideas had no memory from day to day.
+
+**The market condition on old prices** (NIFTY and up to eight stocks at a time, all ideas, several periods from 2018 to 2026, option prices from the usual formula):
+
+| Signals | Average |
+|---|---:|
+| all, 2019 to 2022 | −0.10 |
+| market and NIFTY out of their usual range in the direction of the trade, long candles, small costs, 2019 to 2022 | +0.25 (±0.09) |
+| the same rule, four periods that were not used to find it | +0.08 (±0.08): +0.19, +0.32, +0.26, −0.15 |
+| the same, NIFTY and Bank NIFTY 2023 to 2026 | +0.01 (±0.05), all others −0.05 |
+| against the market, in the four unseen periods | −0.18 (±0.04) |
+| live, 30 December 2026 | −0.71: NIFTY left its range and turned back |
+
+So the condition matters more than the idea: inside the gate most ideas were ahead, outside most were behind. But the advantage has become small since 2022.
+
+**The published rule itself on NIFTY** (idea 104, one-minute prices, after costs of 0.02%): 2008 to February 2023 +0.084% per trade, 48% won, 14 of 15 full years positive; 2023 to 2026 +0.031%, 47% won (not certain). Nothing that is certain on Bank NIFTY, stocks, commodities, Bitcoin and Ether.
+
+**A mistake in all our tests on old prices, found today.** They calculate option prices with the usual formula, where an option loses its time value evenly over day and night. The real premiums of NIFTY options since 9 November lost much more while the market was open: a call and a put with up to eight days left lost 14 points more until 3:14 PM than the formula says. With that, idea 104 falls from +0.23 to −0.00 (±0.07) for 2010 to 2023 and from +0.20 to −0.03 (±0.11) for 2023 to 2026, and the coin flip from −0.03 to −0.19. The table above has the same fault, so its numbers are too good as well. The two months were quiet, and a [study of NIFTY options](https://ideas.repec.org/a/wly/jfutmk/v44y2024i8p1320-1337.html) found the opposite for earlier years (sellers earned overnight and lost during the day), so the truth may lie between. Only real premiums can tell, and the league uses real premiums. Options with two to four weeks left did a little better (+0.05 ±0.12), which is no proof.
+
+**What was added. No model and no account that existed before was changed:**
+
+- Idea 104, "Out of the usual range", NIFTY only, watched: no model buys it, learns from it or counts it.
+- A paper account of its own, "Only with the day's direction": any idea for indices and stocks, but only in the condition above. It is not offered to the private order program.
+- The daily list of signals has two new columns: was the market, was NIFTY out of its usual range that way (1), the other way (−1) or not (0). So after a few weeks the question can be answered with real premiums for every idea.
+
 ## 2 January 2027, 2 AM: everything checked line by line
 
 Asked for by the owner. Read: every line the program wrote since 29 December (24 parts), all 2,954 closed trades, all 285 accounts, all signals, tonight's changes.

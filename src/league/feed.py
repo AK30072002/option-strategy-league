@@ -11,11 +11,12 @@ import threading
 import time
 from pathlib import Path
 
-from .accounts import MODELS, Position
+from .accounts import MODEL, OWN, Position
 from .engine import Engine
 from .options import YEAR, implied, price
 
 log = logging.getLogger("league")
+MODELS = (MODEL, *OWN)            # the account that only tries out a market condition is not offered to the order program
 BEAT = 120.0
 
 
