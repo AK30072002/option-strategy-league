@@ -14,7 +14,7 @@ from .engine import DEAR, FIRST, SECOND, TASTE, Engine
 from .market import SPEEDS
 from .levels import strong
 from .model import BAR, DAYS, KEYS
-from .setup import A_DAY, NIGHT
+from .setup import A_DAY, FRAME, NEED, NIGHT, NIGHT_PUT
 from .strategies import RULES
 
 
@@ -37,11 +37,11 @@ CANDLE = {0: "usual", 1: "short", 2: "long"}
 FEW = 5                       # trades before an idea is called the best or the worst of a market
 
 
-SETUPS = {"best index": "Few best trades: NIFTY and indices", "best stock": "Few best trades: stocks", "best mcx": "Few best trades: commodities", "best crypto": "Few best trades: crypto", NIGHT: "NIFTY calls over the night"}
+SETUPS = {"best index": "Few best trades: NIFTY and indices", "best stock": "Few best trades: stocks", "best mcx": "Few best trades: commodities", "best crypto": "Few best trades: crypto", NIGHT: "NIFTY calls over the night", NIGHT_PUT: "NIFTY puts over the night"}
 
 
 def title(k: str) -> str:
-    if k in ("setup", NIGHT) or k in BEST or k in TWIN:
+    if k == "setup" or k in BEST or k in TWIN:
         return "Level broken, outside the usual range" if k == "setup" else SETUPS[k.removesuffix(" fixed")] + (", stop left where it was" if k in TWIN else "")
     return RULES[k].name if k in RULES else f"Model for {KIND[OWN[k]]}" if k in OWN else "Only with the day's direction" if k in EXTRA else "The first model"
 
@@ -220,8 +220,10 @@ def _setups(e: Engine, pools: tuple[str, ...]) -> str:
 def _setup(e: Engine, pool: str) -> list[str]:
     """Everything about the owner's setup in one kind of market."""
     who = [k for k, p in BEST.items() if p == pool]
+    g = {"india": "index", "commodity": "mcx", "crypto": "crypto"}[pool]
+    need = f"{NEED[g]:g} times the usual volume of this time of the day" + (f" (stocks {NEED['stock']:g} times)" if pool == "india" else "")
     out = ["## Your setup: few best trades", "", _setups(e, (pool,)), "",
-           f"A strong level breaks, the market and the one that leads it have left their usual range for this time of the day, and there is room to the next level. At most {A_DAY} trades a day in each account, twice as many lots when all signs agree. "
+           f"**Entry on the {FRAME[g]}-minute candle:** it must close beyond a strong level, with at least {need}. The market and the one that leads it have left their usual range for this time of the day, and there is room to the next level. Order book, buyers and sellers in a hurry and open interest decide together with the volume how many lots. At most {A_DAY} trades a day in each account, twice as many lots when all signs agree. "
            "Once the option is well ahead, the stop goes to the buying price plus ₹2 and climbs in steps of ₹2. Support and resistance: [levels.md](levels.md). Rules and old results: [SETUP.md](../../blob/main/docs/SETUP.md).", ""]
     for k in who:
         out += _holding(e.accounts[k, "all"])
@@ -321,7 +323,7 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
         trades, won, net = (sum(v[i] for v in y.values()) for i in (3, 4, 5))
         best, worst = _extremes(y)
         rows.append([f"**[{KIND[pool]}]({PAGES[pool]})**", f"**{rs(a.value, False)}**", f"{a.trades} ({a.won} won)", rs(net), f"{trades} ({share(won, trades)} won)", best, worst])
-    out += ["## Your setup: few best trades", "", "Since 2 January: support and resistance from three years, a sudden move, the right time, more lots when everything agrees, and a stop that climbs in steps of ₹2. Each account began with ₹50,000. "
+    out += ["## Your setup: few best trades", "", "Since 2 January: support and resistance from three years, entry when a 15-minute candle (crypto: 30 minutes) closes beyond one with enough volume, the right time, more lots when everything agrees, and a stop that climbs in steps of ₹2. Each account began with ₹50,000. "
             "The rules, and how they did on old prices: [SETUP.md](../../blob/main/docs/SETUP.md). The map of levels: [levels.md](levels.md).", "", _setups(e, POOLS), ""]
     out += ["## Three kinds of market, kept apart", "", "Since 31 December each has its own model with its own ₹50,000, its own accounts for every strategy and its own ranking. A model learns only from its own markets. Click on a market for its page.", "",
             table(["Market", "Its own model", "Model's trades", "All ideas together", "Their trades", "Best idea here", "Worst idea here"], rows, (0, 5, 6)), "",

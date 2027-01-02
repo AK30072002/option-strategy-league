@@ -19,9 +19,9 @@ LOCK_FROM, LOCK_KEEP = 1.0, 2 / 3          # the premium lock: once the gain was
 MODEL = "model"
 OWN = {f"model {p}": p for p in POOLS}            # since 31 December 2026: a model for each kind of market. The first one goes on unchanged beside them
 EXTRA = {"model trend": "india"}                 # since 2 January 2027, only to see whether the market condition decides: takes any idea, but only while the market and NIFTY have left their usual range that way
-# The owner's setup of 2 January 2027 (setup.py): few trades, each kind of market with its own ₹50,000, and NIFTY calls held over the night. Beside each a twin that buys the same, but leaves the stop where it was
-BEST = {"best index": "india", "best stock": "india", "best mcx": "commodity", "best crypto": "crypto", "night": "india"}
-TWIN = {f"{k} fixed": p for k, p in BEST.items() if k != "night"}
+# The owner's setup of 2 January 2027 (setup.py): few trades, each kind of market with its own ₹50,000, and NIFTY calls or puts held over the night. Beside each a twin that buys the same, but leaves the stop where it was
+BEST = {"best index": "india", "best stock": "india", "best mcx": "commodity", "best crypto": "crypto", "night": "india", "night puts": "india"}
+TWIN = {f"{k} fixed": p for k, p in BEST.items() if not k.startswith("night")}
 CHOOSERS = (MODEL, *OWN, *EXTRA)                 # these pick from the signals of the ideas
 MODELS = (*CHOOSERS, *BEST, *TWIN)
 

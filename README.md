@@ -21,7 +21,7 @@
 | "Few best trades", the owner's setup, since 2 January: indices, stocks, commodities, crypto, over the night; and four twins with a stop that does not climb | ₹50,000 each | only their own |
 | the first model, unchanged for comparison | ₹50,000 | all of them |
 
-At most ₹2,500 planned loss in one trade, three trades at a time, no new trades after −₹5,000 in a day. Indian trades are closed the same day, with one exception: the account "over the night". A trade buys at the asking price and sells at the bid, as deep as the order book is, and pays all charges.
+At most ₹2,500 planned loss in one trade, three trades at a time, no new trades after −₹5,000 in a day. Indian trades are closed the same day, with one exception: the two accounts "over the night". A trade buys at the asking price and sells at the bid, as deep as the order book is, and pays all charges.
 
 ## How it works
 
@@ -47,7 +47,7 @@ Since 2 January 2027 a separate paper account looks at this. It learns nothing a
 
 ## Few best trades
 
-Five paper accounts follow one setup instead of many ideas: a strong level of support or resistance breaks, the market and the one that leads it are outside their usual range, and there is room to the next level. Entry, stop and target are fixed before the buy, clear cases get twice as many lots, and the stop climbs in steps of ₹2 once the option is well ahead. Rules, and how they did on old prices: [docs/SETUP.md](docs/SETUP.md).
+Six paper accounts follow one setup instead of many ideas: a 15-minute candle (crypto: 30 minutes) closes beyond a strong level of support or resistance with enough volume, the market and the one that leads it are outside their usual range, and there is room to the next level. Two of the six hold NIFTY calls or puts over the night. Entry, stop and target are fixed before the buy, clear cases get twice as many lots, and the stop climbs in steps of ₹2 once the option is well ahead. Rules, and how they did on old prices: [docs/SETUP.md](docs/SETUP.md).
 
 ## Combinations of two to six
 

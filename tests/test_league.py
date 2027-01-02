@@ -421,36 +421,42 @@ def test_the_stop_climbs_in_steps_once_the_option_is_ahead():
     assert (q.floor - q.pay) * 65 >= q.fee + charge(c, q.pay, 1, 100.0, False)     # a very cheap option: the first step covers the charges
 
 
-def broke(jump=60.0, out=True, level=None, extra=()):
-    """NIFTY at 11:35 AM of a quiet day. The candle that has just ended broke a level."""
+def broke(jump=60.0, out=True, level=None, extra=(), volume=2500.0):
+    """NIFTY at 11:45 AM of a quiet day. The 15-minute candle that has just ended broke a level."""
     m = Market("NIFTY", "index")
-    t0, p = None, 25000.0
-    for d in days(4, date(2026, 12, 31)):
-        for i in range(375 if d < date(2026, 12, 31) else 141):
-            w = 4 * np.sin(i / 9)
-            x = p + w if d < date(2026, 12, 31) or i < 135 else p + 4 + jump * min(5, i - 134) / 5
-            m.minute(Bar(ts(d, 9, 15) + i * 60, x, x + 2, x - 2, x, 1000.0, 600.0, 1e6))
-    m.ts = ts(date(2026, 12, 31), 11, 35) + 20
+    t0, p = date(2026, 12, 31), 25000.0
+    for d in days(4, t0):
+        for i in range(375 if d < t0 else 151):
+            w, late = 4 * np.sin(i / 9), d == t0 and i >= 135
+            x = p + 4 + jump * min(15, i - 134) / 15 if late else p + w
+            v = volume if late else 1000.0
+            m.minute(Bar(ts(d, 9, 15) + i * 60, x, x + 2, x - 2, x, v, 0.6 * v, 1e6))
+    m.ts = ts(t0, 11, 45) + 20
     m.way = (np.array([0.0, 375.0]), np.array([0.0005, 0.0005] if out else [0.05, 0.05]))
     m.left, m.size = (np.array([0.0, 375.0]), np.array([0.01, 0.0])), 200.0
     m.levels = [[level or 25030.0, 3, 6], *extra]
     return m
 
 
-def test_a_plan_needs_the_level_the_range_and_room():
+def test_a_plan_needs_the_candle_the_level_the_range_the_volume_and_room():
+    from league import setup
     from league.setup import broken, look
     m = broke()
-    assert broken(m) == [(1, [25030.0, 3, 6])]
+    b = m.f15.bars[-1]
+    assert broken(m) == [(1, [25030.0, 3, 6])] and b.t == ts(date(2026, 12, 31), 11, 30) and setup.volume(m, b) == pytest.approx(2.5)
     p, no = look(m, 1, "NIFTY", 1.0, 0.5)
-    usual = np.mean([b.range for b in list(m.f5.bars)[-15:-1]])
+    usual = np.mean([b.range for b in list(m.f15.bars)[-15:-1]])
     assert not no and p.side == 1 and 1.5 * usual <= p.stop <= 5 * usual and p.target == pytest.approx(6 * p.stop)
-    assert p.signs["strong candle"] and p.signs["time of the day"] and p.signs["order flow"] and p.signs["other markets"] and not p.signs["new positions"] and p.clear
+    assert p.signs["strong candle"] and p.signs["time of the day"] and p.signs["order flow"] and p.signs["other markets"] and p.signs["high volume"] and not p.signs["new positions"] and p.clear
+    some = look(broke(volume=1500.0), 1, "NIFTY", 1.0, 0.5)[0]
+    assert some is not None and not some.signs["high volume"] and not some.clear
+    assert "the volume is too low (0.5 times" in look(broke(volume=500.0), 1, "NIFTY", 1.0, 0.5)[1]
     assert not look(m, 1, "NIFTY", 1.0, 0.0)[0].signs["other markets"]
     assert look(m, 0, "NIFTY", 1.0, 0.5) == (None, "resistance 25030 broke, but NIFTY does not go along")
     assert "inside its usual range" in look(broke(out=False), 1, "NIFTY", 1.0, 0.5)[1]
-    near = broke(extra=([m.f5.bars[-1].c + 1.2 * p.stop, 1, 3],))
+    near = broke(extra=([b.c + 1.2 * p.stop, 1, 3],))
     assert "too close" in look(near, 1, "NIFTY", 1.0, 0.5)[1]
-    far = broke(extra=([m.f5.bars[-1].c + 3 * p.stop, 1, 3],))
+    far = broke(extra=([b.c + 3 * p.stop, 1, 3],))
     assert look(far, 1, "NIFTY", 1.0, 0.5)[0].target == pytest.approx(3 * p.stop - 0.1 * usual)
     weak = broke()
     weak.levels = [[25030.0, 1, 2]]
@@ -461,11 +467,23 @@ def test_a_plan_needs_the_level_the_range_and_room():
     late = broke()
     late.ts += 60
     assert broken(late) == []                                                     # only the minute after the candle
-    again = broke(level=25001.0)
-    assert broken(again) == []                                                    # crossed before today: no longer news
+    assert broken(broke(level=25001.0)) == []                                     # crossed before today: no longer news
+    early = Market("NIFTY", "index")                                              # the candle from 9:15 to 9:30 is too early, the next one is not
+    for d in days(4, date(2026, 12, 31)):
+        for i in range(375 if d < date(2026, 12, 31) else 31):
+            x = 25000.0 if d < date(2026, 12, 31) else 25050.0
+            early.minute(Bar(ts(d, 9, 15) + i * 60, x, x + 2, x - 2, x, 1000.0, 500.0, 1e6))
+        early.ts = ts(d, 9, 30) + 5
+    early.levels = [[25030.0, 3, 6]]
+    early.ts = ts(date(2026, 12, 31), 9, 45) + 5
+    assert broken(early) == []                                                    # it opened above the level: nothing breaks at 9:45
+    assert setup.FRAME == {"index": 15, "stock": 15, "mcx": 15, "crypto": 30}
 
 
-def test_the_setup_buys_climbs_and_leaves_the_rest_alone():
+def test_the_setup_buys_climbs_and_leaves_the_rest_alone(monkeypatch):
+    from league import setup
+    monkeypatch.setattr(setup, "NEED", dict.fromkeys(setup.NEED, 0.5))
+    monkeypatch.setattr(setup, "DEAR", dict.fromkeys(setup.DEAR, 0.6))
     from league.accounts import BEST, TWIN
     from league.levels import strong
     def run(known):
@@ -512,15 +530,15 @@ def test_the_setup_buys_climbs_and_leaves_the_rest_alone():
     assert all(a.brains[k].weight == b.brains[k].weight for k in a.brains) and strong(a.markets["NIFTY"].levels)
 
 
-def test_nifty_calls_are_held_over_the_night_and_sold_in_the_morning():
+def test_nifty_options_are_held_over_the_night_and_sold_in_the_morning():
     from league.clock import next_morning
     assert next_morning("index", ts(date(2027, 1, 1), 15, 12), 5) == ts(date(2027, 1, 4), 9, 20) and next_morning("index", ts(date(2027, 1, 25), 15, 12), 5) == ts(date(2027, 1, 27), 9, 20)
-    bars, p = {"NIFTY": []}, 25000.0
-    for d in [*days(5, DAY), date(2026, 12, 31)]:
-        for i in range(375):
-            p += 0.9 if d == DAY else 0.05 * np.sin(i)
-            bars["NIFTY"].append(Bar(ts(d, 9, 15) + 60 * i, p, p + 1.5, p - 1.5, p, 1000.0, 500.0, 1e6))
-    def run(way, tone=0):
+    def run(way, tone=0, step=0.9, back=0.0):
+        bars, p = {"NIFTY": []}, 25000.0
+        for d in [*days(5, DAY), date(2026, 12, 31)]:
+            for i in range(375):
+                p += (step if i < 340 else back) if d == DAY else 0.05 * np.sin(i)
+                bars["NIFTY"].append(Bar(ts(d, 9, 15) + 60 * i, p, p + 1.5, p - 1.5, p, 1000.0, 500.0, 1e6))
         sim = Sim({"NIFTY": "index"}, bars, {"NIFTY": 50}, {"NIFTY": 65})
         sim.now = ts(DAY, 9)
         e = Engine(lambda: sim.now)
@@ -530,16 +548,19 @@ def test_nifty_calls_are_held_over_the_night_and_sold_in_the_morning():
         if tone:
             m.news = [(ts(DAY, 13), tone, "x")]
         for b in bars["NIFTY"]:
-            if b.t >= ts(DAY, 9):
+            if b.t >= ts(DAY, 15) or ts(DAY, 9) <= b.t < ts(DAY, 15):
                 for now, got in sim.looks({"NIFTY": b}, b.t):
                     e.step(now, got)
         return e
-    e = run(0.005)
-    assert not e.errors, e.last_error
-    x = [t for t in e.trades if t.who == "night"]
-    assert len(x) == 1 and ts(DAY, 15, 10) <= x[0].ts_in < ts(DAY, 15, 18) and ts(date(2026, 12, 31), 9, 20) <= x[0].ts_out < ts(date(2026, 12, 31), 9, 21) and x[0].side == 1 and x[0].risk <= 5000.01
-    assert not [t for t in e.trades if t.who not in ("night",) and t.ts_out > ts(DAY, 15, 30) and t.ts_in < ts(DAY, 15, 30)]           # nothing else is held
-    assert not [t for t in run(0.05).trades if t.who == "night"] and not [t for t in run(0.005, -1).trades if t.who == "night"]
+    for step, who, other, side in ((0.9, "night", "night puts", 1), (-0.9, "night puts", "night", -1)):
+        e = run(0.005, step=step, back=step)
+        assert not e.errors, e.last_error
+        x = [t for t in e.trades if t.who.startswith("night")]
+        assert len(x) == 1 and x[0].who == who and x[0].side == side and x[0].contract.endswith("CE" if side > 0 else "PE"), e.setup.notes
+        assert ts(DAY, 15, 10) <= x[0].ts_in < ts(DAY, 15, 18) and ts(date(2026, 12, 31), 9, 20) <= x[0].ts_out < ts(date(2026, 12, 31), 9, 21) and x[0].risk <= 5000.01
+        assert not [t for t in e.trades if not t.who.startswith("night") and t.ts_out > ts(DAY, 15, 30) and t.ts_in < ts(DAY, 15, 30)]           # nothing else is held
+    night = lambda e: [t for t in e.trades if t.who.startswith("night")]  # noqa: E731
+    assert not night(run(0.05)) and not night(run(0.005, -1)) and not night(run(0.005, 1, -0.9, -0.9)) and not night(run(0.005, step=0.9, back=-4.0))
 
 
 def test_out_of_the_usual_range_is_bought_only_at_the_half_hour():

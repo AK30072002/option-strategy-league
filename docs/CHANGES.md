@@ -1,11 +1,20 @@
 # What was changed during the test, and why
 
+## 2 January 2027, 10 PM: the setup enters on 15 minutes, with volume; puts over the night too
+
+Before its first trade. Asked by the owner: on which time frame does the setup enter, 15 minutes or another one? And over the night not only calls.
+
+- **Entry on the 15-minute candle instead of the 5-minute one, crypto on 30 minutes.** Lengths from 1 to 30 minutes were tried. 15 was better than 5 on NIFTY 2009 to 2023, NIFTY and Bank NIFTY 2023 to 2026 and on 75 stocks. Finished program, NIFTY 2011 to February 2023: 457 trades, 53% won, +0.36 of the planned loss on average. With 5 minutes: 934 trades, 44%, +0.17.
+- **The volume of that candle must be high enough:** the usual for indices, 1.5 times for commodities, 3 times for stocks and crypto. Order book, buyers and sellers in a hurry, and open interest decide how many lots.
+- **New account "NIFTY puts over the night"** for weak days, beside the one for calls after strong days. On old prices puts lost unless options keep their value at night.
+- All numbers: [SETUP.md](SETUP.md). No model and no older account was changed.
+
 ## 2 January 2027, 10 PM: the owner's setup, "few best trades"
 
 Asked for by the owner: few trades a day, only when everything fits; support and resistance from three years of day candles, then 4 hours and 1 hour; the time of the day and India VIX; entry, stop and target fixed first; more lots when a strong move is expected; the stop goes up by ₹2 with every ₹2 of gain; and holding after the close if it is worth it. For NIFTY, stocks, commodities and crypto.
 
-- New: nine paper accounts of ₹50,000 (five, and four twins with a stop that does not climb), a daily map of support and resistance for all 235 markets, the distance each market usually still goes at each time of the day, and India VIX. All rules and the results on old prices: [SETUP.md](SETUP.md).
-- On old prices only NIFTY was ahead, and with the harder way of counting time value hardly so. Stocks and crypto lost after costs. The accounts run on live prices all the same, because that is the question.
+- New: ten paper accounts of ₹50,000 (six, and four twins with a stop that does not climb), a daily map of support and resistance for all 235 markets, the distance each market usually still goes at each time of the day, and India VIX. All rules and the results on old prices: [SETUP.md](SETUP.md).
+- On old prices, still with the entry on 5 minutes, only NIFTY was ahead, and with the harder way of counting time value hardly so. Stocks and crypto lost after costs. The accounts run on live prices all the same, because that is the question.
 - **No model and no account that existed before was changed.** They buy the same trades as before (there is a test for that), and nothing new is offered to the private order program.
 
 ## 2 January 2027, evening: a recording with 21 reels, speech included
