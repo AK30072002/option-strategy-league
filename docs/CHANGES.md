@@ -1,5 +1,21 @@
 # What was changed during the test, and why
 
+## 2 January 2027, evening: a recording with 21 reels, speech included
+
+Sent by the owner: "decode the audio and analyse it". Rules with exact numbers were tried on old NIFTY prices. Two ways of working out option premiums: "even" (time value is lost day and night, good for the buyer) and "session" (all of it while the market is open, as in the last two months). The truth lies somewhere between.
+
+| Rule | Old prices | Result |
+|---|---|---|
+| **Premium range** (optionmentortamil): the call is above the middle of its own low and the put's high of yesterday, index and call above their open, put below: buy, take 25 points, "every day" | 2010 to 2026, 4,225 trades | 71% won without a stop, and still a loss: −1.6 points a trade (even), −6.5 (session). The losers are larger than 25 points |
+| **Line of balance** (strikepulse.in): middle of the highest high and lowest low of call and put in the first five minutes | 2010 to 2026, 6,617 trades | 73% won with 25 points, −2.7 points a trade (even), −9.0 (session). Held to the close: 20% won, +3.9 (even), −2.0 (session) |
+| **50 points in the money** (ott_option_tamil): the call is worth more than the put 100 points higher, which is the same as price 50 points past the first strike | 2008 to February 2023, 4,780 trades | +0.028% a trade after small costs, held to the close. 2023 to 2026: −0.008%. Gone |
+| **Order block or gap** (the_disciplined_trader_2026): strong third candle, wait at the block; doji, wait at the gap | 45 stocks 2017 to 2023, 15 minutes | doji and gap +0.13 stops, strong and block +0.09, the other way round +0.12 and +0.08: the third candle decides nothing. All before costs, and options on stocks cost more. NIFTY since 2023: nothing |
+| **Nearly all stocks go one way** (option_x_): 80 to 90% of the stocks in one 5-minute candle | NIFTY 2017 to 2026 | see below |
+
+**Nearly all stocks go one way, 85%, with the day:** 2017 to February 2023, bought and sold at the price of the future: 2,726 trades, 34% won when held to the close, +0.057% a trade before costs (t 3.3). 2023 to 2026, price of the index: 2,337 trades, +0.028% (t 2.8). As an option after costs, 2017 to 2023: +0.25 (even), +0.06 (session); 2023 to 2026: +0.15 (even), −0.03 (session). A large candle without most of the stocks did worse. Against the day, which the reel calls a reversal, it made nothing. So it is a small, real effect, and only real premiums can tell whether it is enough. It is idea 105 now, for NIFTY only and only watched: no model buys it, learns from it or counts it.
+
+**Live so far (29 December to 1 January, all signals, in units of the planned loss):** the ideas of these reels about order blocks, gaps, sweeps and structure made 10,974 signals, 37% won, −0.07 on average. All ideas −0.08, coin flip −0.23. Four days only.
+
 ## 2 January 2027, morning: does the market condition decide?
 
 Asked by the owner: do the models lose because the models are bad or because the strategies are bad, and do strategies only work in the right market condition? And: list what large firms do and use it ([INSTITUTIONS.md](INSTITUTIONS.md)).

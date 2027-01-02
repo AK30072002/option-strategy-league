@@ -371,6 +371,43 @@ def test_out_of_the_usual_range_is_bought_only_at_the_half_hour():
     assert b.outside == 1 and usual_range(b, Around()) is None                 # only NIFTY: elsewhere it showed nothing
 
 
+def test_nearly_all_stocks_go_one_way():
+    from league.engine import LARGE
+    from league.patterns import one_way
+    from league.strategies import Around
+    e, d = Engine(lambda: ts(DAY, 10, 30) + 10), DAY
+    for n, k in enumerate(LARGE):
+        m = Market(k, "stock")
+        for i in range(76):                                                    # 9:15 to 10:30, and the first look at the candle of 10:30
+            p = 100 + (0.1 if n < 27 else -0.1) * (i % 5) * (1 if i >= 70 else -1)
+            m.minute(Bar(ts(d, 9, 15) + i * 60, p, p + 0.05, p - 0.05, p, 1000.0, 500.0))
+        m.ts = ts(d, 10, 30) + 8
+        e.markets[k] = m
+    e.update(ts(d, 10, 30) + 10, {})
+    assert e.together == pytest.approx(27 / 30) and e.around(e.markets["TCS"]).together == e.together
+    for m in e.markets.values():
+        m.ts = ts(d, 10, 31) + 30
+    e.update(ts(d, 10, 31) + 30, {})
+    assert e.together == 0                                                     # only right after the candle
+    for k in LARGE[:12]:
+        del e.markets[k]
+    e.update(ts(d, 10, 30) + 10, {})
+    assert e.together == 0                                                     # too few stocks known
+    m = rising()                                                               # half past eleven, a little above its open
+    m.ts = m.f5.live.t + 20
+    s = one_way(m, Around(together=0.9))
+    assert (m.price > m.day.o) == (s is not None)
+    side = 1 if m.price > m.day.o else -1
+    s = one_way(m, Around(together=0.9 * side))
+    assert s.side == side and 1.5 * m.atr <= s.stop <= 5 * m.atr and s.target == pytest.approx(3 * s.stop) and s.minutes == pytest.approx(359 - m.since_open)
+    assert one_way(m, Around(together=0.84 * side)) is None and one_way(m, Around(together=-0.9 * side)) is None
+    m.ts = m.f5.live.t + 90
+    assert one_way(m, Around(together=0.9 * side)) is None
+    b = rising("BANKNIFTY")
+    b.ts = b.f5.live.t + 20
+    assert one_way(b, Around(together=0.9 * side)) is None
+
+
 def test_the_account_for_the_market_condition(monkeypatch):
     """It takes only what goes with the day, and nothing else in the program notices it."""
     from league import engine, feed, report

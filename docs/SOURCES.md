@@ -745,7 +745,16 @@ NIFTY is usually only so far from its open at each time of the day. Every half h
 - **Different from the paper:** they move the stop every half hour and size the trade by volatility. Ours has one stop, back at the edge of the range or the average price, at least 3 and at most 8 usual 5-minute candles away, and a target of three stops. The other three ways out run beside it as for every idea.
 - How it did on old prices: [CHANGES.md](CHANGES.md).
 
-## 105. Coin flip (yardstick, not an idea)
+## 105. Nearly all stocks go one way
+
+In a 5-minute candle that has just ended, at least 85 percent of the thirty largest stocks went the same way, and NIFTY is on that side of its open: it often goes on.
+
+- Markets: NIFTY only. At most 3 signals per day. Added on 2 January 2027.
+- Idea from: a reel of option_x_ ("new model"), in a screen recording sent by the owner. He speaks of 80 to 90 percent and of two cases: the break goes on, or the day turns. Only the first case held on old prices, so only that is used.
+- **Stop:** behind the candle, at least 1.5 and at most 5 usual 5-minute candles away. Target: three stops, otherwise the close. He names neither.
+- How it did on old prices: [CHANGES.md](CHANGES.md).
+
+## 106. Coin flip (yardstick, not an idea)
 
 Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 
@@ -758,6 +767,11 @@ Buys at fixed times on a side fixed by the calendar. A real idea has to beat it.
 - **Selling straddles, strangles and spreads:** this test only buys options. Selling them can lose far more than was paid.
 - **Option chain guide by anuvamshishetty** ([Instagram post](https://www.instagram.com/p/DhpWd5JDpRc/), four pictures, sent by the owner on 1 January 2027): premium and open interest together (buildup, unwinding, covering), the put-call ratio, max pain. Max pain and the heavier side of the chain are ideas 100 and 73. The rest was tested and brought nothing, see [CHANGES.md](CHANGES.md).
 - **tradewithkiru (Kirubakaran Rajendran), looked at on 1 January 2027** through his [website and blog](https://www.kirubakaranrajendran.com/blog/), because Instagram asks programs not to read his profile. Most of what he trades is **selling** options (straddles at 9:16 or 9:20, iron condors, Bitcoin options of the day), which this test does not do. His filter for trending and sideways markets, the [Kaufman efficiency ratio](https://www.kirubakaranrajendran.com/blog/kaufman-efficiency-ratio-trending-sideways-markets/), is the same measure that our idea "Clean momentum" uses since the first day. Buying the biggest loser of the day and selling it tomorrow needs a night, and this test closes Indian trades the same day.
+- **Screen recording with 21 reels and 2 pictures, sent by the owner on 2 January 2027.** This time the speech was written down and read as well (Tamil, Hindi, English). One new idea: number 105. The others:
+  - Already here: stop behind the sweep (be_a_tradee), sweep, shift and gap (boomingbulls, zoom_trader), order block with five checks (palaktrades) or three (trade_with__ar5), golden zone after a change of character (trading_school__tamil), absorption (option_x_, orderflowfx_, aditya.trades18, dr1bex), equal highs taken out (dhruvtradess), levels and retest (trading.bf, traderstockup), price swings (tradeewithflow), what the footprint shows (orderflowtradess).
+  - Tested and left out: "premium range, 25 points every day" (optionmentortamil), "line of balance" (strikepulse.in), "50 points in the money" (ott_option_tamil), "order block or gap, the third candle decides" (the_disciplined_trader_2026). Results: [CHANGES.md](CHANGES.md).
+  - No rule given: math_trade_hub and alextrades.nq show a tool of their own.
+  - ronequant ranks the tools of order flow: the picture of waiting orders last, because most are cancelled, and the hedging of option sellers first. That fits what was seen here: waiting orders help for seconds only.
 - **14 reels sent by the owner on 2 January 2027** (pictures, captions and text on the screen; the sound could not be heard). Nothing new to add:
   - [oskar.vollmer](https://www.instagram.com/reel/DhqKWMEgTwz/), [harlan.trades](https://www.instagram.com/reel/DgEH4L6gGdA/): zone at the busiest price of a move. Already here as "Busiest price of the last move".
   - [sonnyslyfe](https://www.instagram.com/reel/DhqEsXvIVAU/): sweep, change of character, gap. All already here.

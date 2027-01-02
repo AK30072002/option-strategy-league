@@ -31,6 +31,7 @@ class Around:
     mate: Market | None = None          # the market that usually moves with this one: NIFTY and Bank NIFTY, gold and silver, Bitcoin and Ethereum
     breadth: float = 0.0                # +1 all stocks above their average price of the day, -1 all below
     leaders: frozenset[str] = frozenset()       # the five stocks that are up most since the open
+    together: float = 0.0               # of the thirty largest stocks, the share that went the same way in the 5-minute candle that has just ended; negative if down
 
 
 @dataclass(frozen=True, slots=True)

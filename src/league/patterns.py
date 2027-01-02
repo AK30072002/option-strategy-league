@@ -594,3 +594,14 @@ def usual_range(m, a):
     back = side * (m.price - (max if side > 0 else min)(edge, m.vwap))                   # back inside, or through the average price: then the day has changed its mind
     stop = min(max(back, 3 * m.atr), 8 * m.atr)
     return Signal(side, stop, 3 * stop, 359 - since, f"{m.price / m.day.o - 1:+.2%} since the open, more than usual at this time")
+
+
+@rule("one_way", "Nearly all stocks go one way", "In a 5-minute candle that has just ended, at least 85 percent of the thirty largest stocks went the same way, and NIFTY is on that side of its open: it often goes on",
+      "ig_one_way", ("index",), rest=30, speeds=1)
+def one_way(m, a):
+    side, since = 1 if a.together > 0 else -1, m.since_open
+    if m.key != "NIFTY" or abs(a.together) < 0.85 or not 10 <= since <= 336 or not fresh(m, m.f5) or side * (m.price - m.day.o) <= 0:
+        return None
+    b = m.f5.bars[-1]
+    stop = min(max(side * (m.price - (b.l if side > 0 else b.h)), 1.5 * m.atr), 5 * m.atr)
+    return Signal(side, stop, 3 * stop, 359 - since, f"{abs(a.together):.0%} of the large stocks went {'up' if side > 0 else 'down'} in the last five minutes")

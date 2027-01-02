@@ -45,7 +45,9 @@ class Taste:
 # NIFTY and stocks: all ideas but the 21 of the second search. On old prices those did not make the model better, so they first have to show something live.
 SECOND = frozenset(k for k, r in RULES.items() if r.look.__module__.endswith(".patterns"))
 # Only watched: these run with their own accounts. No model buys them, learns from them, or counts them as another voice.
-WATCHED = frozenset({"leader_1115", "sudden_move", "box_gap", "usual_range"})
+WATCHED = frozenset({"leader_1115", "sudden_move", "box_gap", "usual_range", "one_way"})
+LARGE = ("HDFCBANK", "ICICIBANK", "RELIANCE", "INFY", "BHARTIARTL", "LT", "ITC", "TCS", "AXISBANK", "SBIN", "KOTAKBANK", "M&M", "BAJFINANCE", "HINDUNILVR", "SUNPHARMA", "MARUTI", "NTPC", "HCLTECH", "TITAN", "ULTRACEMCO",
+         "TATASTEEL", "POWERGRID", "ASIANPAINT", "ONGC", "GRASIM", "HINDALCO", "TECHM", "CIPLA", "COALINDIA", "JSWSTEEL")
 FIRST = frozenset(k for k, r in RULES.items() if k not in SECOND and not r.control and {"index", "stock"} & set(r.groups))
 # Commodities: the ideas that spoke often enough from September to December 2026, without the fifteen that did worst.
 METALS_AND_ENERGY = frozenset("""
@@ -114,6 +116,7 @@ class Engine:
         self.last_error = ""
         self.breadth = 0.0
         self.leaders: frozenset[str] = frozenset()
+        self.together = 0.0
         self.begun: dict[str, list] = {}                     # market -> day, open calls and puts by strike a quarter of an hour after the open
 
     # -- markets ------------------------------------------------------------------------------------------
@@ -128,7 +131,7 @@ class Engine:
     def around(self, m: Market) -> Around:
         lead = self.markets.get("NIFTY" if m.group == "stock" else "BTC") if m.group in ("stock", "crypto") else None
         mate = self.markets.get(MATE.get(m.key, ""))
-        return Around(lead if lead is not None and lead.day is not None else None, mate if mate is not None and mate.day is not None else None, self.breadth, self.leaders)
+        return Around(lead if lead is not None and lead.day is not None else None, mate if mate is not None and mate.day is not None else None, self.breadth, self.leaders, self.together)
 
     def update(self, now: float, got: dict[str, dict]) -> None:
         for k, d in got.items():
@@ -143,6 +146,10 @@ class Engine:
         self.breadth = float(np.mean(x)) if len(x) >= 20 else 0.0
         up = sorted(((m.price / m.day.o - 1, m.key) for m in self.markets.values() if m.group == "stock" and now - m.ts < 60 and m.f1.live and m.day is not None and m.day.o > 0), reverse=True)
         self.leaders = frozenset(k for _, k in up[:5]) if len(up) >= 100 else frozenset()
+        x = [m.f5 for k in LARGE if (m := self.markets.get(k)) is not None and now - m.ts < 60 and m.f5.live is not None and m.f5.bars]
+        x = [np.sign(f.bars[-1].c - f.bars[-1].o) for f in x if f.live.t - f.bars[-1].t == 300 and now - f.live.t <= 60]       # only the minute after a candle has ended
+        ups, downs = (sum(v == s for v in x) / len(x) for s in (1, -1)) if len(x) >= 20 else (0.0, 0.0)
+        self.together = float(ups if ups >= downs else -downs)
 
     def sold(self, now: float, key: str, calls: dict[float, float], puts: dict[float, float]) -> None:
         """Open interest by strike. What was added today is counted from the first look a quarter of an hour after the open; where trading never stops, over the last six hours."""
