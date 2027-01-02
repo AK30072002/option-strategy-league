@@ -13,12 +13,11 @@ import urllib.error
 import urllib.request
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote as q_
 
-import numpy as np
-
 from .clock import IST, close_all, is_open, ist
+from .levels import draw, habit
 from .market import Bar
 from .options import Contract, Quote
 
@@ -27,6 +26,7 @@ UPSTOX = "https://api.upstox.com"
 LISTS = "https://assets.upstox.com/market-quote/instruments/exchange/{}.json.gz"
 DELTA = "https://api.india.delta.exchange"
 BINANCE = "https://data-api.binance.vision"
+VIX = "NSE_INDEX|India VIX"
 INDICES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "Bank NIFTY", "FINNIFTY": "NIFTY Financial Services", "MIDCPNIFTY": "NIFTY Midcap Select", "SENSEX": "SENSEX"}
 # market, its name, the future whose chart is used, and the option families that move with it (mini contracts fit a small account)
 GOODS = {"CRUDEOIL": ("Crude oil", ("CRUDEOIL", "CRUDEOILM")), "NATURALGAS": ("Natural gas", ("NATURALGAS", "NATGASMINI")), "GOLDM": ("Gold mini", ("GOLDM",)), "SILVERM": ("Silver mini", ("SILVERM",))}
@@ -107,6 +107,7 @@ class India:
         self.seen: dict[str, float] = {}             # volume of the day at the last look
         self.oi: dict[str, float] = {}
         self._oi_at = 0.0
+        self.vix = 0.0                               # India VIX now
         self.state = "not started"
 
     # -- what exists ----------------------------------------------------------------------------------
@@ -167,19 +168,39 @@ class India:
                 out.append(Bar(t, *(float(z) for z in r[1:5]), v, v / 2, oi))
         return out
 
-    def way(self, key: str, now: float, days: int = 14) -> tuple[np.ndarray, np.ndarray] | None:
-        """How far this market usually is from its open at each quarter of an hour: the average share over the last trading days, without today."""
-        today, by = ist(now).date(), {}
+    def _rows(self, key: str, unit: str, first, last) -> list[tuple[datetime, float, float, float, float]]:
+        """Candles of one kind, oldest first."""
         self.past.wait()
-        url = f"{UPSTOX}/v3/historical-candle/{q_(self.markets[key]['chart'], safe='')}/minutes/15/{today - timedelta(days=1)}/{today - timedelta(days=28)}"
-        for r in (json.loads(self._get(url)).get("data") or {}).get("candles") or []:
-            t = datetime.fromisoformat(r[0])
-            if None not in r[1:5] and t.date() < today:
-                by.setdefault(t.date(), {})[(t.hour - 9) * 60 + t.minute - 15] = (float(r[1]), float(r[4]))
-        rows = [[abs(x[m][1] / x[0][0] - 1) if m in x else np.nan for m in range(0, 375, 15)] for _, x in sorted(by.items()) if 0 in x and len(x) >= 20][-days:]
-        if len(rows) < 10:
-            return None
-        return np.arange(0, 376, 15.0), np.r_[0.0, np.nanmean(rows, axis=0)]
+        rows = (json.loads(self._get(f"{UPSTOX}/v3/historical-candle/{q_(key, safe='')}/{unit}/{last}/{first}")).get("data") or {}).get("candles") or []
+        return sorted((datetime.fromisoformat(r[0]), *(float(x) for x in r[1:5])) for r in rows if None not in r[1:5])
+
+    def habit(self, key: str, now: float):
+        """How far this market usually is from its open, and how far it usually still goes, at each quarter of an hour (levels.habit). The last four weeks, without today."""
+        x, today, by = self.markets[key], ist(now).date(), {}
+        slots, open_at = (58, 540) if x["group"] == "mcx" else (25, 555)
+        for t, o, _, _, c in self._rows(x["chart"], "minutes/15", today - timedelta(days=28), today - timedelta(days=1)):
+            i = (t.hour * 60 + t.minute - open_at) // 15
+            if t.date() < today and 0 <= i < slots:
+                by.setdefault(t.date(), {})[i] = (o, c)
+        return habit([by[d] for d in sorted(by)], slots)
+
+    def way(self, key: str, now: float):
+        h = self.habit(key, now)
+        return h[0] if h else None
+
+    def levels(self, key: str, now: float) -> tuple[float, list[list[float]]] | None:
+        """Support and resistance from the day candles of three years (a commodity: as long as this contract is traded) and the hours of the last three months."""
+        x, today = self.markets[key], ist(now).date()
+        last, open_at = today - timedelta(days=1), 540 if x["group"] == "mcx" else 555
+        days = [(t.date(), h, l, c) for t, _, h, l, c in self._rows(x["chart"], "days/1", today - timedelta(days=1130), last) if t.date() < today]
+        hours = [(t.date(), (t.hour * 60 + t.minute - open_at) // 60, h, l) for t, _, h, l, _ in self._rows(x["chart"], "hours/1", today - timedelta(days=88), last) if t.date() < today]
+        return draw(days, hours)
+
+    def fear(self, now: float) -> float | None:
+        """India VIX of the last twenty days, in the mean."""
+        today = ist(now).date()
+        x = [c for t, _, _, _, c in self._rows(VIX, "days/1", today - timedelta(days=40), today - timedelta(days=1)) if t.date() < today][-20:]
+        return sum(x) / len(x) if len(x) >= 10 else None
 
     # -- live ---------------------------------------------------------------------------------------------------
     def _quotes(self, keys: list[str]) -> dict[str, dict]:
@@ -195,9 +216,10 @@ class India:
     def poll(self, now: float, keys: list[str]) -> dict[str, dict]:
         """For each market the minute that is forming, the waiting orders and the open interest."""
         more = now - self._oi_at >= 30                # open interest of the stock futures changes slowly
-        want = sorted({self.markets[k][x] for k in keys for x in ("chart", "volume", "future")[:3 if more else 2]})
+        want = sorted({self.markets[k][x] for k in keys for x in ("chart", "volume", "future")[:3 if more else 2]} | {VIX})
         got, out = self._quotes(want), {}
         self._oi_at = now if more else self._oi_at
+        self.vix = number((got.get(VIX) or {}).get("last_price")) or self.vix
         t = now // 60 * 60
         for k in keys:
             x = self.markets[k]
@@ -308,6 +330,35 @@ class Crypto:
             if int(r["time"]) in out:
                 out[int(r["time"])].oi = number(r["close"])
         return [out[t] for t in sorted(out)]
+
+    def _past(self, key: str, unit: str, since: float, now: float) -> list[list]:
+        """Finished candles of any length since then, oldest first."""
+        out: dict[int, list] = {}
+        a = int(since) * 1000
+        while a < now * 1000:
+            rows = json.loads(self._get(f"{BINANCE}/api/v3/klines?symbol={key}USDT&interval={unit}&limit=1000&startTime={a}"))
+            if not rows:
+                break
+            out |= {r[0]: r for r in rows if r[6] < now * 1000}
+            a = int(rows[-1][0]) + 1
+        return [out[t] for t in sorted(out)]
+
+    def habit(self, key: str, now: float):
+        """As for India. The day begins at midnight in London; how far it usually goes is measured over the next eight hours."""
+        by: dict[date, dict[int, tuple[float, float]]] = {}
+        today = datetime.fromtimestamp(now, timezone.utc).date()
+        for r in self._past(key, "15m", now // 86400 * 86400 - 21 * 86400, now):
+            t = datetime.fromtimestamp(r[0] / 1000, timezone.utc)
+            if t.date() < today:
+                by.setdefault(t.date(), {})[(t.hour * 60 + t.minute) // 15] = (float(r[1]), float(r[4]))
+        return habit([by[d] for d in sorted(by)], 96, 32)
+
+    def levels(self, key: str, now: float) -> tuple[float, list[list[float]]] | None:
+        today = now // 86400 * 86400
+        when = lambda r: datetime.fromtimestamp(r[0] / 1000, timezone.utc)  # noqa: E731
+        days = [(when(r).date(), float(r[2]), float(r[3]), float(r[4])) for r in self._past(key, "1d", today - 1130 * 86400, now) if r[0] / 1000 < today]
+        hours = [(when(r).date(), when(r).hour, float(r[2]), float(r[3])) for r in self._past(key, "1h", today - 90 * 86400, now) if r[0] / 1000 < today]
+        return draw(days, hours)
 
     def poll(self, now: float, keys: list[str]) -> dict[str, dict]:
         def one(k):

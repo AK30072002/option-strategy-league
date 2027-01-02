@@ -322,7 +322,7 @@ def test_a_watched_idea_cannot_touch_the_models(monkeypatch):
 
 def test_the_usual_range_of_the_day():
     i = data.India.__new__(data.India)
-    i.markets, i.past = {"NIFTY": dict(chart="NSE_INDEX|Nifty 50")}, data.Limit((1000, 1))
+    i.markets, i.past = {"NIFTY": dict(chart="NSE_INDEX|Nifty 50", group="index")}, data.Limit((1000, 1))
     rows = []
     for n, d in enumerate(days(18, date(2026, 12, 31))):                      # a day further back was wilder; today must not count
         size = 0.5 if d == date(2026, 12, 31) else 0.02 if n < 3 else 0.004
@@ -342,6 +342,204 @@ def test_the_usual_range_of_the_day():
         m.price = price
         m.memo.clear()
         assert m.outside == want
+
+
+# -- the owner's setup ----------------------------------------------------------------------------------------------------
+def test_levels_are_drawn_from_finished_days_only():
+    from league.levels import draw, habit, strong, turns
+    assert turns([1, 2, 3, 9, 3, 2, 1], [1, 1, 1, 1, 1, 1, 1], 3) == [(3, 9)] and turns([5] * 7, [3, 3, 3, 1, 3, 3, 3], 3) == [(3, 1)]
+    d0 = date(2026, 1, 1)
+    d = [(d0 + timedelta(days=i), 110.0 if i % 20 == 10 else 105.0 + i * 1e-4, 95.0 if i % 20 == 0 else 100.0 - i * 1e-4, 102.0) for i in range(200)]
+    size, x = draw(d, [])
+    assert 4.9 < size < 8 and max(x, key=lambda y: y[1])[1] >= 9
+    top = next(y for y in x if y[0] == 110.0)
+    assert top[1] == top[2] == 10 and strong(x) and strong([[1, 1, 2], [2, 0, 9], [3, 1, 3]]) == [[3, 1, 3]]       # a day candle and three altogether
+    assert draw(d[:19], []) is None
+    hours = [(d[190][0], k, 120.0 if k == 8 else 101.0 - k / 100, 99.0) for k in range(20)]
+    more = [y for y in draw(d, hours)[1] if y[0] > 115]
+    assert more and more[0][1] == 0                                              # an hour alone makes no strong level
+    rows = [{i: (100.0, 100.0 + (i + 1) / 10) for i in range(25)} for _ in range(12)]
+    way, left = habit(rows, 25)
+    assert way[1][0] == 0 and way[1][25] == pytest.approx(0.025) and left[1][0] == pytest.approx(0.025) and left[1][25] == 0 and len(way[0]) == len(left[0]) == 26
+    assert habit(rows[:9], 25) is None
+    round_ = [{i: (100.0, 100.0 + (i % 2)) for i in range(96)} for _ in range(12)]
+    assert habit(round_, 96, 32)[1][1][5] == pytest.approx(0.0, abs=1e-9) and len(habit(round_, 96, 32)[1][1]) == 97
+
+
+def test_the_sources_read_the_candles_for_the_levels():
+    i = data.India.__new__(data.India)
+    i.markets, i.past = {"NIFTY": dict(chart="NSE_INDEX|Nifty 50", group="index")}, data.Limit((1000, 1))
+    asked, now = [], ts(DAY, 10)
+    def get(url, *a):
+        asked.append(url)
+        if "/days/1/" in url:
+            rows = [[f"{d}T00:00:00+05:30", 100, 110 if n % 9 == 4 else 105, 95 if n % 9 == 0 else 99, 102, 0, 0] for n, d in enumerate(days(60))]        # the last one is today and must not count
+            rows[-1][2] = 500
+            if "VIX" in url:
+                rows = [[r[0], 12, 13, 11, 12.5 if r[0] < "2026-12-30" else 99, 0, 0] for r in rows]
+        else:
+            rows = [[f"{d}T{9 + h:02d}:15:00+05:30", 100, 104 + h, 99, 102, 0, 0] for d in days(30) for h in range(7)]
+        return json.dumps(dict(data=dict(candles=rows[::-1])))
+    i._get = get
+    size, x = i.levels("NIFTY", now)
+    assert "/days/1/2026-12-29/" in asked[0] and "/hours/1/2026-12-29/" in asked[1] and max(y[0] for y in x) < 120 and size < 20
+    assert i.fear(now) == pytest.approx(12.5)
+    c = data.Crypto.__new__(data.Crypto)
+    def klines(url, *a):
+        unit, since = url.split("interval=")[1].split("&")[0], int(url.split("startTime=")[1]) / 1000
+        step = {"1d": 86400, "1h": 3600, "15m": 900}[unit]
+        t, out = int(-(-since // step)) * step, []
+        while t < now and len(out) < 1000:
+            out.append([t * 1000, "100", "110" if t // step % 9 == 4 else "105", "95" if t // step % 9 == 0 else "99", "102", "1", (t + step) * 1000 - 1])
+            t += step
+        return json.dumps(out)
+    c._get = klines
+    size, x = c.levels("BTC", now)
+    assert size > 0 and max(y[1] for y in x) > 30
+    way, left = c.habit("BTC", now)
+    assert len(way[0]) == 97 and way[1][50] == pytest.approx(0.02)
+
+
+def test_the_stop_climbs_in_steps_once_the_option_is_ahead():
+    from league.accounts import climbed
+    c = Contract("k", "NIFTY 25000 CE", True, 25000, 2e9, "nse", 65.0, 65.0)
+    a = Account("best index", "india")
+    p = opened(1, "best index", "india", "setup", "NIFTY", "index", 1, Choice(c, 2, 150.0, 2600.0, 9000.0, 4.0, 0.5, 0.13), 25000.0, 40.0, 120.0, 200, 0.0, "", 0)
+    p.step, p.rise = 2.0, 30.0                                                    # one and a half planned losses of 20 rupees a piece
+    a.buy(p)
+    for last, floor in ((150, 0), (179.9, 0), (140, 0), (180, 152), (181.9, 152), (182, 154), (190, 162), (170, 162)):
+        p.last = last
+        hit = climbed(p)
+        assert p.floor == pytest.approx(floor) and not hit, (last, p.floor)
+    p.last = 162.0
+    assert climbed(p)
+    t = a.sell(p, 162.0, 25020.0, 60.0, "stop that climbed")
+    assert t.net > 0
+    q = opened(2, "best stock", "india", "setup", "X", "stock", 1, Choice(c, 1, 1.0, 30.0, 90.0, 4.0, 0.5, 0.13), 100.0, 1.0, 3.0, 200, 0.0, "", 0)
+    q.step, q.rise, q.last = 0.02, 0.5, 1.6
+    climbed(q)
+    assert (q.floor - q.pay) * 65 >= q.fee + charge(c, q.pay, 1, 100.0, False)     # a very cheap option: the first step covers the charges
+
+
+def broke(jump=60.0, out=True, level=None, extra=()):
+    """NIFTY at 11:35 AM of a quiet day. The candle that has just ended broke a level."""
+    m = Market("NIFTY", "index")
+    t0, p = None, 25000.0
+    for d in days(4, date(2026, 12, 31)):
+        for i in range(375 if d < date(2026, 12, 31) else 141):
+            w = 4 * np.sin(i / 9)
+            x = p + w if d < date(2026, 12, 31) or i < 135 else p + 4 + jump * min(5, i - 134) / 5
+            m.minute(Bar(ts(d, 9, 15) + i * 60, x, x + 2, x - 2, x, 1000.0, 600.0, 1e6))
+    m.ts = ts(date(2026, 12, 31), 11, 35) + 20
+    m.way = (np.array([0.0, 375.0]), np.array([0.0005, 0.0005] if out else [0.05, 0.05]))
+    m.left, m.size = (np.array([0.0, 375.0]), np.array([0.01, 0.0])), 200.0
+    m.levels = [[level or 25030.0, 3, 6], *extra]
+    return m
+
+
+def test_a_plan_needs_the_level_the_range_and_room():
+    from league.setup import broken, look
+    m = broke()
+    assert broken(m) == [(1, [25030.0, 3, 6])]
+    p, no = look(m, 1, "NIFTY", 1.0, 0.5)
+    usual = np.mean([b.range for b in list(m.f5.bars)[-15:-1]])
+    assert not no and p.side == 1 and 1.5 * usual <= p.stop <= 5 * usual and p.target == pytest.approx(6 * p.stop)
+    assert p.signs["strong candle"] and p.signs["time of the day"] and p.signs["order flow"] and p.signs["other markets"] and not p.signs["new positions"] and p.clear
+    assert not look(m, 1, "NIFTY", 1.0, 0.0)[0].signs["other markets"]
+    assert look(m, 0, "NIFTY", 1.0, 0.5) == (None, "resistance 25030 broke, but NIFTY does not go along")
+    assert "inside its usual range" in look(broke(out=False), 1, "NIFTY", 1.0, 0.5)[1]
+    near = broke(extra=([m.f5.bars[-1].c + 1.2 * p.stop, 1, 3],))
+    assert "too close" in look(near, 1, "NIFTY", 1.0, 0.5)[1]
+    far = broke(extra=([m.f5.bars[-1].c + 3 * p.stop, 1, 3],))
+    assert look(far, 1, "NIFTY", 1.0, 0.5)[0].target == pytest.approx(3 * p.stop - 0.1 * usual)
+    weak = broke()
+    weak.levels = [[25030.0, 1, 2]]
+    assert look(weak, 1, "NIFTY", 1.0, 0.5) == (None, "")
+    m.news = [(m.ts - 600, -1, "war")]
+    m.memo.clear()
+    assert "news" in look(m, 1, "NIFTY", 1.0, 0.5)[1]
+    late = broke()
+    late.ts += 60
+    assert broken(late) == []                                                     # only the minute after the candle
+    again = broke(level=25001.0)
+    assert broken(again) == []                                                    # crossed before today: no longer news
+
+
+def test_the_setup_buys_climbs_and_leaves_the_rest_alone():
+    from league.accounts import BEST, TWIN
+    from league.levels import strong
+    def run(known):
+        sim, bars = world(20)
+        e = begin(sim, bars, ts(DAY, 5, 30))
+        for k, m in e.markets.items():
+            if known:
+                x = [b for b in bars[k] if b.t < ts(DAY, 9, 15)]
+                m.levels = [[float(np.round(p, 2)), 2, 5] for p in np.linspace(min(b.l for b in x), max(b.h for b in x), 12)]
+                m.size = (max(b.h for b in x) - min(b.l for b in x)) / 4
+                m.way = m.left = (np.array([0.0, 1440.0]), np.array([0.001, 0.003]))
+                e.maps[k] = [str(session(GROUPS[k], ts(DAY, 9, 20))[0]), m.size, m.levels, m.price]
+        play(sim, bars, e, ts(DAY, 5, 30), ts(DAY, 23, 0))
+        return e
+    a, b = run(True), run(False)
+    assert not a.errors and not b.errors, a.last_error
+    mine = [t for t in a.trades if t.who in BEST]
+    assert len(mine) >= 2 and not [t for t in b.trades if t.who in BEST or t.who in TWIN]
+    for who in BEST:
+        assert sum(t.who == who for t in mine) + len(a.accounts[who, "all"].open) <= 2
+        assert a.accounts[who, "all"].cash == pytest.approx(CAPITAL + sum(t.net for t in mine if t.who == who) - sum(p.paid + p.fee for p in a.accounts[who, "all"].open))
+    for t in mine:
+        w = next((x for x in a.trades if x.who == f"{t.who} fixed" and x.ts_in == t.ts_in), None)
+        assert t.risk <= 5000.01 and (w is None or (w.contract == t.contract and w.lots == t.lots and w.ts_out >= t.ts_out))
+    new = {*BEST, *TWIN}
+    rest = lambda e: [(t.who, t.rule, t.contract, t.ts_in, round(t.net, 2)) for t in e.trades if t.who not in {*new, "model trend", "usual_range"}]  # noqa: E731
+    assert rest(a) == rest(b)
+    from league import feed
+    assert not {x["model"] for x in [*feed.now_held(a)["closed"], *feed.now_held(a)["open"]]} & new
+    c = Engine(lambda: ts(DAY, 23))
+    c.unpack(json.loads(json.dumps(a.pack(), default=lambda o: o.item())))
+    assert c.maps.keys() == a.maps.keys() and c.setup.notes == [list(n) for n in a.setup.notes] and all(c.accounts[w, "all"].cash == pytest.approx(a.accounts[w, "all"].cash) for w in new)
+    say = report.front(a, ts(DAY, 23), {}, "x")
+    assert "Your setup: few best trades" in say and "Few best trades: crypto" in say and "Your setup" in report.page(a, ts(DAY, 23), "crypto") and "over the night" not in report.page(a, ts(DAY, 23), "crypto")
+    assert "| NIFTY 50 |" in report.levels_page(a, ts(DAY, 23)) and "Stocks (2)" in report.levels_page(c, ts(DAY, 23))
+    old = a.pack()
+    del old["maps"], old["setup"]
+    old["accounts"] = [x for x in old["accounts"] if x["who"] not in new]
+    d = Engine(lambda: ts(DAY, 23))
+    d.unpack(json.loads(json.dumps(old, default=lambda o: o.item())))             # the state of the running test, from before the setup
+    assert d.accounts["best index", "all"].cash == CAPITAL and not d.maps
+    a.end_day()
+    b.end_day()
+    assert all(a.brains[k].weight == b.brains[k].weight for k in a.brains) and strong(a.markets["NIFTY"].levels)
+
+
+def test_nifty_calls_are_held_over_the_night_and_sold_in_the_morning():
+    from league.clock import next_morning
+    assert next_morning("index", ts(date(2027, 1, 1), 15, 12), 5) == ts(date(2027, 1, 4), 9, 20) and next_morning("index", ts(date(2027, 1, 25), 15, 12), 5) == ts(date(2027, 1, 27), 9, 20)
+    bars, p = {"NIFTY": []}, 25000.0
+    for d in [*days(5, DAY), date(2026, 12, 31)]:
+        for i in range(375):
+            p += 0.9 if d == DAY else 0.05 * np.sin(i)
+            bars["NIFTY"].append(Bar(ts(d, 9, 15) + 60 * i, p, p + 1.5, p - 1.5, p, 1000.0, 500.0, 1e6))
+    def run(way, tone=0):
+        sim = Sim({"NIFTY": "index"}, bars, {"NIFTY": 50}, {"NIFTY": 65})
+        sim.now = ts(DAY, 9)
+        e = Engine(lambda: sim.now)
+        e.add(sim, "NIFTY", "index", "NIFTY", [b for b in bars["NIFTY"] if b.t < ts(DAY, 9)])
+        m = e.markets["NIFTY"]
+        m.way, m.left, m.size, m.levels = (np.array([0.0, 375.0]), np.array([0.0, way])), (np.array([0.0, 375.0]), np.array([0.01, 0.0])), 220.0, []
+        if tone:
+            m.news = [(ts(DAY, 13), tone, "x")]
+        for b in bars["NIFTY"]:
+            if b.t >= ts(DAY, 9):
+                for now, got in sim.looks({"NIFTY": b}, b.t):
+                    e.step(now, got)
+        return e
+    e = run(0.005)
+    assert not e.errors, e.last_error
+    x = [t for t in e.trades if t.who == "night"]
+    assert len(x) == 1 and ts(DAY, 15, 10) <= x[0].ts_in < ts(DAY, 15, 18) and ts(date(2026, 12, 31), 9, 20) <= x[0].ts_out < ts(date(2026, 12, 31), 9, 21) and x[0].side == 1 and x[0].risk <= 5000.01
+    assert not [t for t in e.trades if t.who not in ("night",) and t.ts_out > ts(DAY, 15, 30) and t.ts_in < ts(DAY, 15, 30)]           # nothing else is held
+    assert not [t for t in run(0.05).trades if t.who == "night"] and not [t for t in run(0.005, -1).trades if t.who == "night"]
 
 
 def test_out_of_the_usual_range_is_bought_only_at_the_half_hour():

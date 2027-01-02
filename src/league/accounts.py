@@ -3,6 +3,7 @@ Each kind of market also has its own model with its own ₹50,000. The first mod
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from math import floor
 
 from .options import Choice, Contract, Quote, charge, walk
 
@@ -18,7 +19,11 @@ LOCK_FROM, LOCK_KEEP = 1.0, 2 / 3          # the premium lock: once the gain was
 MODEL = "model"
 OWN = {f"model {p}": p for p in POOLS}            # since 31 December 2026: a model for each kind of market. The first one goes on unchanged beside them
 EXTRA = {"model trend": "india"}                 # since 2 January 2027, only to see whether the market condition decides: takes any idea, but only while the market and NIFTY have left their usual range that way
-MODELS = (MODEL, *OWN, *EXTRA)
+# The owner's setup of 2 January 2027 (setup.py): few trades, each kind of market with its own ₹50,000, and NIFTY calls held over the night. Beside each a twin that buys the same, but leaves the stop where it was
+BEST = {"best index": "india", "best stock": "india", "best mcx": "commodity", "best crypto": "crypto", "night": "india"}
+TWIN = {f"{k} fixed": p for k, p in BEST.items() if k != "night"}
+CHOOSERS = (MODEL, *OWN, *EXTRA)                 # these pick from the signals of the ideas
+MODELS = (*CHOOSERS, *BEST, *TWIN)
 
 
 @dataclass(slots=True)
@@ -51,6 +56,10 @@ class Position:
     far: float = 0.0          # distance of a stop that follows the price
     lock: bool = False        # no fixed target: the premium decides (locked)
     top: float = 0.0          # the best price at which it could have been sold so far
+    step: float = 0.0         # the owner's stop (climbed): steps of ₹2
+    rise: float = 0.0         # it begins to climb after this gain of the option
+    floor: float = 0.0        # where it stands now, as a price of the option; 0 while it does not climb
+    night: bool = False       # may be held over the night
 
 
 @dataclass(slots=True)
@@ -142,6 +151,18 @@ def locked(p) -> bool:
     p.top = max(p.top, p.last)
     best = p.top - p.pay
     return best * p.contract.worth * p.lots >= LOCK_FROM * p.risk and p.last <= p.pay + LOCK_KEEP * best
+
+
+def climbed(p: Position) -> bool:
+    """The owner's stop. Once the option is far enough ahead it moves to the buying price plus one step, so that the trade cannot end in a loss any more.
+    From then on it goes up by one step whenever the price has gone up by one step."""
+    p.top = max(p.top, p.last)
+    gain = p.top - p.pay
+    if p.step and gain >= p.rise - 1e-9:
+        c = p.contract
+        first = max(p.step, (p.fee + charge(c, p.pay + p.step, p.lots, p.spot, False)) / (c.worth * p.lots))        # the charges are covered too
+        p.floor = max(p.floor, p.pay + first + floor((gain - p.rise) / p.step + 1e-9) * p.step)
+    return p.floor > 0 and p.last <= p.floor
 
 
 def selling(p: Position, q: Quote | None, now: float) -> float | None:

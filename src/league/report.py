@@ -7,12 +7,14 @@ from math import comb
 import numpy as np
 
 from . import variants
-from .accounts import CAPITAL, EXTRA, MODEL, MODELS, OWN, POOL, POOLS, Trade
+from .accounts import BEST, CAPITAL, EXTRA, MODEL, MODELS, OWN, POOL, POOLS, TWIN, Trade
 from .clock import ist
 from .combos import LEAST, NAMED, NAMES, hurdle
 from .engine import DEAR, FIRST, SECOND, TASTE, Engine
 from .market import SPEEDS
+from .levels import strong
 from .model import BAR, DAYS, KEYS
+from .setup import A_DAY, NIGHT
 from .strategies import RULES
 
 
@@ -35,7 +37,12 @@ CANDLE = {0: "usual", 1: "short", 2: "long"}
 FEW = 5                       # trades before an idea is called the best or the worst of a market
 
 
+SETUPS = {"best index": "Few best trades: NIFTY and indices", "best stock": "Few best trades: stocks", "best mcx": "Few best trades: commodities", "best crypto": "Few best trades: crypto", NIGHT: "NIFTY calls over the night"}
+
+
 def title(k: str) -> str:
+    if k in ("setup", NIGHT) or k in BEST or k in TWIN:
+        return "Level broken, outside the usual range" if k == "setup" else SETUPS[k.removesuffix(" fixed")] + (", stop left where it was" if k in TWIN else "")
     return RULES[k].name if k in RULES else f"Model for {KIND[OWN[k]]}" if k in OWN else "Only with the day's direction" if k in EXTRA else "The first model"
 
 
@@ -200,6 +207,58 @@ def _extra_line(e: Engine, who: str) -> str:
             f"It does not learn. It takes signals of any idea with long candles and costs up to {TASTE[who].dear:.0%} of the stop, but only while the market itself and NIFTY have left their usual range for this time of the day in the direction of the trade. NIFTY now: {where}.")
 
 
+def _setups(e: Engine, pools: tuple[str, ...]) -> str:
+    """The owner's setup, one line for each account."""
+    rows = []
+    for k, p in BEST.items():
+        if p in pools:
+            a, twin = e.accounts[k, "all"], e.accounts.get((f"{k} fixed", "all"))
+            rows.append([SETUPS[k], f"**{rs(a.value, False)}**", rs(a.value - CAPITAL), a.trades, share(a.won, a.trades), rs(a.done / a.trades) if a.trades else "–", f"{rs(twin.done)} ({share(twin.won, twin.trades)} won)" if twin and twin.trades else "–", len(a.open)])
+    return table(["Account", "Now", "Result", "Trades", "Won", "Average trade", "The same trades with a stop that does not climb", "Open"], rows)
+
+
+def _setup(e: Engine, pool: str) -> list[str]:
+    """Everything about the owner's setup in one kind of market."""
+    who = [k for k, p in BEST.items() if p == pool]
+    out = ["## Your setup: few best trades", "", _setups(e, (pool,)), "",
+           f"A strong level breaks, the market and the one that leads it have left their usual range for this time of the day, and there is room to the next level. At most {A_DAY} trades a day in each account, twice as many lots when all signs agree. "
+           "Once the option is well ahead, the stop goes to the buying price plus ₹2 and climbs in steps of ₹2. Support and resistance: [levels.md](levels.md). Rules and old results: [SETUP.md](../../blob/main/docs/SETUP.md).", ""]
+    for k in who:
+        out += _holding(e.accounts[k, "all"])
+    done = [t for t in e.trades if t.who in who]
+    if done:
+        out += ["Closed today:", "", _trades(done[::-1]), ""]
+    notes = [n for n in e.setup.notes if (m := e.markets.get(n[1])) is not None and POOL[m.group] == pool]
+    if notes:
+        out += ["The latest strong levels that broke:", "", table(["When", "Market", "Side", "What came of it"], [[f"{ist(t):%d %b %H:%M}", SINGLE.get(k, k), "up" if s > 0 else "down", w] for t, k, s, w in notes[::-1][:12]], (0, 1, 2, 3)), ""]
+    return out
+
+
+def _near(e: Engine, key: str, price: float, n: int = 4) -> tuple[list, list]:
+    x = strong(e.maps[key][2]) if key in e.maps else []
+    return sorted((l for l in x if l[0] > price), key=lambda l: l[0])[:n], sorted((l for l in x if l[0] <= price), key=lambda l: -l[0])[:n]
+
+
+def levels_page(e: Engine, now: float) -> str:
+    """Support and resistance around the price of now."""
+    say = lambda x: f"{x[0]:,.2f} ({x[1]}, {x[2]})".replace(".00 ", " ")  # noqa: E731
+    out = ["# Support and resistance", "", f"Written {ist(now):%d %b %Y %H:%M}, India time. [Back to the overview](README.md)", "",
+           "Drawn from the day candles of three years, the 4-hour candles of 90 days and the 1-hour candles of 30 days, without today. Commodities: as long as the contract of now is traded. In brackets: how many day candles turned there, and how many candles of all three kinds. "
+           "The strongest of the four nearest is printed bold. On old prices a real level was not broken more often or more clearly than an invented one, so a level alone is no reason to buy.", ""]
+    rows, stocks = [], []
+    for k, x in sorted(e.maps.items(), key=lambda x: (x[0] not in SINGLE, x[0])):
+        m = e.markets.get(k)
+        x[3] = m.price if m is not None and m.price else x[3]              # a closed market keeps its last price
+        up, down = _near(e, k, x[3])
+        bold = lambda xs: ", ".join(f"**{say(x)}**" if x[2] == max(y[2] for y in xs) else say(x) for x in xs) or "none"  # noqa: E731
+        (rows if k in SINGLE else stocks).append([SINGLE.get(k, k), f"{x[3]:,.2f}", bold(down), bold(up), f"{x[1]:,.2f}"])
+    head = ["Market", "Price", "Support, the nearest first", "Resistance, the nearest first", "Usual size of a day"]
+    out += [table(head, rows, (0, 2, 3)), ""] if rows else ["No market is loaded now.", ""]
+    if stocks:
+        out += [f"## Stocks ({len(stocks)})", "", table(head, stocks, (0, 2, 3)), ""]
+    return "\n".join(out)
+
+
 def _holding(a) -> list[str]:
     return ["Open: " + "; ".join(f"{p.contract.symbol} ({title(p.rule)}, since {ist(p.ts):%H:%M}, {rs((p.last - p.pay) * p.contract.worth * p.lots)})" for p in a.open) + ".", ""] if a.open else []
 
@@ -215,7 +274,7 @@ def page(e: Engine, now: float, pool: str) -> str:
         v = [y for k, y in r["inside"].items() if y and (k == m or (m == "indices" and k != "stocks"))]
         return rs(sum(y[5] for y in v)) if sum(y[3] for y in v) else "–"
     out = [f"# {KIND[pool]}: results of this market only", "", f"Written {ist(now):%d %b %Y %H:%M}, India time. Paper money only. [Back to the overview](README.md)", "",
-           "## The model of this market", "", _model_line(e, who), "", *_holding(a)]
+           *_setup(e, pool), "## The model of this market", "", _model_line(e, who), "", *_holding(a)]
     for k in (k for k, p in EXTRA.items() if p == pool):
         out += [_extra_line(e, k), "", *_holding(e.accounts[k, "all"])]
     mine = [t for t in e.trades if t.who == who or EXTRA.get(t.who) == pool]
@@ -249,7 +308,7 @@ WORDING = ("*Average signal* and *Average*: in units of the money at risk, after
 
 
 def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: bool = True) -> str:
-    m, x, held = e.accounts[MODEL, "all"], _sums(e), sum(len(a.open) for a in e.accounts.values())
+    m, x, held = e.accounts[MODEL, "all"], _sums(e), sum(len(a.open) for (k, _), a in e.accounts.items() if k not in TWIN)
     coin = next((r for r in x if r["control"]), None)
     real = [r for r in x if not r["control"]]
     out = ["# Option strategy league: six months on live prices with paper money", "",
@@ -262,6 +321,8 @@ def front(e: Engine, now: float, state: dict[str, str], last_day: str, running: 
         trades, won, net = (sum(v[i] for v in y.values()) for i in (3, 4, 5))
         best, worst = _extremes(y)
         rows.append([f"**[{KIND[pool]}]({PAGES[pool]})**", f"**{rs(a.value, False)}**", f"{a.trades} ({a.won} won)", rs(net), f"{trades} ({share(won, trades)} won)", best, worst])
+    out += ["## Your setup: few best trades", "", "Since 2 January: support and resistance from three years, a sudden move, the right time, more lots when everything agrees, and a stop that climbs in steps of ₹2. Each account began with ₹50,000. "
+            "The rules, and how they did on old prices: [SETUP.md](../../blob/main/docs/SETUP.md). The map of levels: [levels.md](levels.md).", "", _setups(e, POOLS), ""]
     out += ["## Three kinds of market, kept apart", "", "Since 31 December each has its own model with its own ₹50,000, its own accounts for every strategy and its own ranking. A model learns only from its own markets. Click on a market for its page.", "",
             table(["Market", "Its own model", "Model's trades", "All ideas together", "Their trades", "Best idea here", "Worst idea here"], rows, (0, 5, 6)), "",
             "## Each single market", "", "Results of all ideas after costs.", "", _singles(e, POOLS, now), "",
@@ -325,6 +386,9 @@ def day_page(e: Engine, line: dict) -> str:
         for head, ts in ((title(who), [t for t in e.trades if t.who == who]), ("All trades of the ideas", [t for t in e.trades if t.who not in MODELS and POOL[t.group] == pool])):
             if ts:
                 out += [f"## {head}", "", _trades(ts), ""]
+    mine = [t for t in e.trades if t.who in BEST]
+    if mine:
+        out += ["# Your setup: few best trades", "", _trades(mine), ""]
     ts = [t for t in e.trades if t.who == MODEL]
     return "\n".join(out + ([f"# {title(MODEL)}", "", _trades(ts), ""] if ts else []))
 

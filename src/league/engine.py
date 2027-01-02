@@ -9,12 +9,13 @@ from datetime import date
 
 import numpy as np
 
-from .accounts import CAPITAL, EXTRA, MODEL, MODELS, OWN, POOL, POOLS, RISK, Account, Position, Trade, locked, opened, pack, selling, unpack
+from .accounts import CAPITAL, CHOOSERS, EXTRA, MODEL, MODELS, OWN, POOL, POOLS, RISK, Account, Position, Trade, climbed, locked, opened, pack, selling, unpack
 from .clock import close_all, is_open, ist, may_enter, session
 from .combos import WINDOW, Combos, names
 from .market import Bar, Market
 from .model import BAR, DAY, FACTS, Model, label, situation
 from .options import Choice, Contract, Quote, charge, choose
+from .setup import Setup
 from .strategies import RULES, Around, Signal
 from .variants import EXITS, QUICK, Own, confirmed, forms, own_id
 
@@ -117,6 +118,9 @@ class Engine:
         self.breadth = 0.0
         self.leaders: frozenset[str] = frozenset()
         self.together = 0.0
+        self.vix = 1.0                                       # India VIX now against its mean of twenty days
+        self.maps: dict[str, list] = {}                      # market -> day, usual size of a day, its levels of support and resistance (levels.py), price
+        self.setup = Setup(self)                             # the owner's setup, with accounts of its own
         self.begun: dict[str, list] = {}                     # market -> day, open calls and puts by strike a quarter of an hour after the open
 
     # -- markets ------------------------------------------------------------------------------------------
@@ -127,6 +131,18 @@ class Engine:
         if history:
             m.ts = history[-1].t + 60
         self.markets[key], self.of[key] = m, source
+        self.draw(key)
+
+    def draw(self, key: str, got: tuple[float, list[list[float]]] | None = None) -> None:
+        """Puts the levels of today into the market. They are drawn once a day and remembered."""
+        m = self.markets.get(key)
+        if m is None:
+            return
+        day = str(session(m.group, self.clock())[0])
+        if got is not None:
+            self.maps[key] = [day, got[0], got[1], m.price]
+        x = self.maps.get(key)
+        m.size, m.levels = (x[1], x[2]) if x and x[0] == day else (0.0, [])
 
     def around(self, m: Market) -> Around:
         lead = self.markets.get("NIFTY" if m.group == "stock" else "BTC") if m.group in ("stock", "crypto") else None
@@ -183,13 +199,17 @@ class Engine:
         ask |= {o.contract.key: (o.contract, o.market) for o in over if is_open(o.group, now)}
         ask |= {c.key: (c, k) for (k, _), x in cs.items() for c in x}
         for p in (*(p for _, p in self._open()), *self.own.values()):
-            if p.contract.key not in ask and is_open(p.group, now) and not ((q := self.quotes.get(p.contract.key)) and now - q.ts < (9 if p.lock and isinstance(p, Position) else 45)):
+            if p.contract.key not in ask and is_open(p.group, now) and not ((q := self.quotes.get(p.contract.key)) and now - q.ts < (4 if isinstance(p, Position) and p.step else 9 if isinstance(p, Position) and p.lock else 45)):
                 ask[p.contract.key] = (p.contract, p.market)
         self._quote(ask)
         self._sell(now, ends)
         self._settle(now, over)
         if signals:
             self._buy(now, signals, cs)
+        try:
+            self.setup.step(now, [m for m in fresh if m.ready and may_enter(m.group, now)])
+        except Exception as x:  # noqa: BLE001 a fault here must not touch the test of the ideas
+            self._wrong("the owner's setup", x)
 
     def _ask(self, m: Market, now: float) -> list[tuple[Followed, Signal]]:
         out, a = [], self.around(m)
@@ -270,11 +290,13 @@ class Engine:
                     p.closing = "stop"
                 elif p.lock and p.last and locked(p):
                     p.closing = "premium lock"
+                elif p.step and p.last and climbed(p):
+                    p.closing = "stop that climbed"
                 elif seen and not p.far and not p.lock and p.side * (m.price - p.target) >= 0:
                     p.closing = "target"
                 elif now >= p.until or now >= p.contract.expiry - 5400:
                     p.closing = "time is up"
-                elif end and (now >= end or p.ts < end - 86400):
+                elif end and not p.night and (now >= end or p.ts < end - 86400):
                     p.closing = "end of the day"
                 elif seen and p.far:
                     p.stop = max(p.stop, m.price - p.far) if p.side > 0 else min(p.stop, m.price + p.far)
@@ -407,7 +429,7 @@ class Engine:
             else:
                 want.setdefault((f.rule, POOL[f.group]), []).append((f, s))
         jobs = [(a, f, s, None) for a, x in want.items() for f, s in x[:3]]
-        jobs += [((who, "all"), f, s, g) for who in MODELS for f, s, g in self._choose(now, signals, who)]
+        jobs += [((who, "all"), f, s, g) for who in CHOOSERS for f, s, g in self._choose(now, signals, who)]
         for who, f, s, guess in jobs:
             a = self.accounts[who]
             if a.why_not(f.market):
@@ -511,13 +533,14 @@ class Engine:
         for a in self.accounts.values():
             a.day = 0.0
         self.fired = {k: v for k, v in self.fired.items() if now - v[-1] < 2 * 86400}
+        self.setup.why = Counter()
 
     # -- remembering ------------------------------------------------------------------------------------------------
     def pack(self) -> dict:
         return dict(version=5, day=str(self.day), began=self.began, next=self.next, accounts=[pack(a) for a in self.accounts.values()], model=self.model.pack(), brains={k: m.pack() for k, m in self.brains.items()}, per=self.per, own=[asdict(o) for o in self.own.values()], combos=self.combos.pack(), ways=[[k, v] for k, v in self.ways.items()],
                     log=list(self.log.values()), deeps=self.deeps,
                     following=[asdict(f) for f in self.following], finished=[asdict(f) for f in self.finished], trades=[asdict(t) for t in self.trades], points=self.points,
-                    fired=[[*k, v] for k, v in self.fired.items()], history=self.history, table=self.table, total=self.total, said=dict(self.said), begun=self.begun)
+                    fired=[[*k, v] for k, v in self.fired.items()], history=self.history, table=self.table, total=self.total, said=dict(self.said), begun=self.begun, maps=self.maps, setup=self.setup.pack())
 
     def unpack(self, d: dict) -> None:
         self.day, self.began, self.next = date.fromisoformat(d["day"]), d["began"], d["next"]
@@ -545,3 +568,5 @@ class Engine:
         self.fired = {(a, b): v for a, b, v in d["fired"]}
         self.history, self.table, self.total, self.said = d["history"], d["table"], d["total"], Counter(d["said"])
         self.begun = d.get("begun", {})
+        self.maps = d.get("maps", {})
+        self.setup.unpack(d.get("setup", {}))

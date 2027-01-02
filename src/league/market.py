@@ -275,6 +275,9 @@ class Market:
         self.ranges: deque[float] = deque(maxlen=10)          # high to low of the last days, as a share
         self.usual: dict[int, deque[float]] = {}              # volume by quarter of an hour since the open, over the last days
         self.way: tuple[np.ndarray, np.ndarray] | None = None # minutes since the open, and how far from its open this market usually is by then (average share, last 14 days)
+        self.left: tuple[np.ndarray, np.ndarray] | None = None          # the same times, and how far it usually still goes from then on
+        self.levels: list[list[float]] = []                   # support and resistance: price, day candles that turned there, candles of all kinds (levels.py)
+        self.size = 0.0                                       # the usual size of a day, in points
         self.price = 0.0
         self.book = 0.0              # waiting orders: +1 all buyers, -1 all sellers
         self.books: deque[tuple[float, float]] = deque(maxlen=400)

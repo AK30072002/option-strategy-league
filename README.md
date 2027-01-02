@@ -2,7 +2,7 @@
 
 2,344 option strategies made from 105 ideas, and combinations of two to six of them (1.71 billion are possible), compete for six months (29 December 2026 to 29 June 2027) on **live prices with paper money**. **NIFTY and stocks, commodities, and crypto are kept apart:** each has its own accounts, its own ranking and its own learning model, because a strategy that works in one market often fails in another.
 
-**Results: branch [results](../../tree/results)** (new every 15 minutes): [NIFTY and stocks](../../blob/results/nifty-and-stocks.md) · [Commodities](../../blob/results/commodities.md) · [Crypto](../../blob/results/crypto.md), and one page for each day.
+**Results: branch [results](../../tree/results)** (new every 15 minutes): [NIFTY and stocks](../../blob/results/nifty-and-stocks.md) · [Commodities](../../blob/results/commodities.md) · [Crypto](../../blob/results/crypto.md) · [Support and resistance](../../blob/results/levels.md), and one page for each day.
 
 - **Paper money only.** Nothing here can place an order. The Upstox token is the read-only Analytics Token.
 - **Options are only bought** (calls and puts), never sold short, so a trade cannot lose more than was paid.
@@ -18,9 +18,10 @@
 | each combination of two to six | three times ₹50,000 | the same three kinds of market |
 | three models, one for each kind of market, since 31 December | ₹50,000 each | only their own |
 | "Only with the day's direction", a test of the market condition, since 2 January | ₹50,000 | NIFTY, indices and stocks |
+| "Few best trades", the owner's setup, since 2 January: indices, stocks, commodities, crypto, over the night; and four twins with a stop that does not climb | ₹50,000 each | only their own |
 | the first model, unchanged for comparison | ₹50,000 | all of them |
 
-At most ₹2,500 planned loss in one trade, three trades at a time, no new trades after −₹5,000 in a day. Indian trades are closed the same day. A trade buys at the asking price and sells at the bid, as deep as the order book is, and pays all charges.
+At most ₹2,500 planned loss in one trade, three trades at a time, no new trades after −₹5,000 in a day. Indian trades are closed the same day, with one exception: the account "over the night". A trade buys at the asking price and sells at the bid, as deep as the order book is, and pays all charges.
 
 ## How it works
 
@@ -43,6 +44,10 @@ Eleven ideas depend on the clock or on orders, not on candles. They have one spe
 ## Does the market condition decide?
 
 Since 2 January 2027 a separate paper account looks at this. It learns nothing and takes any idea, but only while the market itself **and** NIFTY are further from their open than usual at this time of the day, in the direction of the trade. Every signal in the daily list also says whether that was so. What large firms do, and which of it can be tested here: [docs/INSTITUTIONS.md](docs/INSTITUTIONS.md).
+
+## Few best trades
+
+Five paper accounts follow one setup instead of many ideas: a strong level of support or resistance breaks, the market and the one that leads it are outside their usual range, and there is room to the next level. Entry, stop and target are fixed before the buy, clear cases get twice as many lots, and the stop climbs in steps of ₹2 once the option is well ahead. Rules, and how they did on old prices: [docs/SETUP.md](docs/SETUP.md).
 
 ## Combinations of two to six
 

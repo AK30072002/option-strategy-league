@@ -71,6 +71,14 @@ def close_all(group: str, ts: float) -> float | None:
     return None if group == "crypto" else at(ist(ts).date(), hours(group, ist(ts).date())[2])
 
 
+def next_morning(group: str, ts: float, minutes: float) -> float:
+    """So many minutes after this group opens on its next day."""
+    d = ist(ts).date() + timedelta(days=1)
+    while not is_open_day(group, d):
+        d += timedelta(days=1)
+    return at(d, hours(group, d)[0]) + minutes * 60
+
+
 def new_york(ts: float) -> datetime:
     """New York time, with the summer rule of the United States (second Sunday in March to first Sunday in November)."""
     u = datetime.fromtimestamp(ts, timezone.utc)

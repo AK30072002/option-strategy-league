@@ -1,5 +1,13 @@
 # What was changed during the test, and why
 
+## 2 January 2027, 10 PM: the owner's setup, "few best trades"
+
+Asked for by the owner: few trades a day, only when everything fits; support and resistance from three years of day candles, then 4 hours and 1 hour; the time of the day and India VIX; entry, stop and target fixed first; more lots when a strong move is expected; the stop goes up by ₹2 with every ₹2 of gain; and holding after the close if it is worth it. For NIFTY, stocks, commodities and crypto.
+
+- New: nine paper accounts of ₹50,000 (five, and four twins with a stop that does not climb), a daily map of support and resistance for all 235 markets, the distance each market usually still goes at each time of the day, and India VIX. All rules and the results on old prices: [SETUP.md](SETUP.md).
+- On old prices only NIFTY was ahead, and with the harder way of counting time value hardly so. Stocks and crypto lost after costs. The accounts run on live prices all the same, because that is the question.
+- **No model and no account that existed before was changed.** They buy the same trades as before (there is a test for that), and nothing new is offered to the private order program.
+
 ## 2 January 2027, evening: a recording with 21 reels, speech included
 
 Sent by the owner: "decode the audio and analyse it". Rules with exact numbers were tried on old NIFTY prices. Two ways of working out option premiums: "even" (time value is lost day and night, good for the buyer) and "session" (all of it while the market is open, as in the last two months). The truth lies somewhere between.
